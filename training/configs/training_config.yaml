@@ -1,0 +1,161 @@
+# FRÓÐI Training Configuration - MEMORY OPTIMIZED
+# Self-Play RL for Low-Resource Languages with Teacher-Student Modeling
+
+# Phase 1: Distillation (Supervised Warm-up) - MEMORY OPTIMIZED
+distillation:
+  output_dir: "$PROJECT_DIR/frodi_data/distillation"
+  epochs: 10
+  learning_rate: 5e-5
+  batch_size: 8  # REDUCED from 32 - critical for memory
+  max_length: 512  # REDUCED from 1024 - critical for memory  
+  gradient_accumulation_steps: 8  # INCREASED to maintain effective batch size (8*8=64)
+  warmup_steps: 100
+  save_steps: 500
+  logging_steps: 50
+  restart_on_teacher_change: true
+  
+  # Teacher-student distillation parameters
+  temperature: 0.7
+  alpha_ce: 0.5      # Cross-entropy loss weight
+  alpha_kl: 0.5      # KL divergence loss weight
+
+# Phase 2: Self-Play RL with Teacher Feedback - MEMORY OPTIMIZED
+rl:
+  output_dir: "$PROJECT_DIR/frodi_data/self_play_rl"
+  iterations: 1000
+  batch_size: 8  # Reduced to stabilize updates
+  learning_rate: 5e-6  # Reduced for stability
+  gradient_accumulation_steps: 4  # Maintain effective batch size
+  max_length: 512  # REDUCED further to lower backprop memory
+  
+  # GRPO (Group Relative Policy Optimization) parameters
+  grpo_group_size: 4  # Keep small for stability and speed
+  ppo_epochs: 4
+  adap_kl_ctrl: True
+  init_kl_coef: 0.1
+  target: 6.0
+  horizon: 10000
+  kl_coef_min: 0.001
+  kl_coef_max: 0.5
+  advantage_clip: 3.0
+  advantage_epsilon: 1.0e-6
+  kl_decay: 0.8
+  kl_growth: 1.5
+  
+  # Multi-dimensional reward weights - emphasizing back-translation usage
+  reward_weights:
+    accuracy: 1.0       # Binary log-odds reward centred on accuracy principle
+    fluency: 0.0        # Additional principles disabled by default
+    reconstruction: 0.0
+    novelty: 0.0
+    grammar: 0.0
+  
+  # Adaptive weight scheduling
+  adaptive_weights: True
+  weight_update_interval: 100
+  
+  # KL regularization to prevent policy drift (stronger + warmup + cap)
+  kl_penalty_coef: 0.05
+  kl_penalty_warmup_steps: 500
+  max_kl_divergence: 5.0
+  entropy_penalty_weight: 0.01
+  min_response_tokens: 10
+  qa_min_response_tokens: 3
+  qa_short_response_advantage_margin: -0.5
+  
+  # Pretraining loss to maintain general language ability (stronger)
+  pretraining_weight: 0.3
+  pretraining_samples_per_batch: 2
+
+  # Reward normalization defaults
+  reward_clip_min: -1.0
+  reward_clip_max: 1.0
+  reward_norm_momentum: 0.1
+  reward_downscale: 0.5
+  
+  # Generation parameters for solutions
+  generation:
+    max_new_tokens: 256  # Further reduced for faster decoding
+    temperature: 0.7
+    top_p: 0.9
+    top_k: 50
+    do_sample: True
+    repetition_penalty: 1.1
+
+# Task Buffer and Curriculum Learning
+curriculum:
+  max_buffer_size: 1000  # REDUCED from 5000 for memory
+  initial_difficulty: 0.5
+  target_success_rate: 0.7  # Optimal challenge level
+  difficulty_adaptation_rate: 0.02
+  
+  # Task type distribution (can be adjusted during training)
+  task_types:
+    translation: 0.6  
+    qa: 0.4          
+    summary: 0.0     
+    reasoning: 0.0   
+  
+  # Priority sampling parameters
+  temperature: 1.0
+  context_examples: 1  # REDUCED from 3 for memory
+
+# Task Generation Settings
+task_generation:
+  min_text_length: 10
+  max_text_length: 150  # REDUCED from 300 for memory
+  novelty_threshold: 0.3
+  difficulty_estimation_samples: 2  # REDUCED from 5 for memory
+  
+  # Task validation
+  validate_tasks: True
+  validation_timeout: 30  # seconds
+
+# Evaluation and Monitoring
+evaluation:
+  eval_interval: 100
+  eval_batch_size: 8  # REDUCED from 32 for memory
+  save_interval: 16
+  max_checkpoints_to_keep: 3
+  
+  # Metrics to track
+  metrics:
+    - "average_reward"
+    - "success_rate"
+    - "task_diversity"
+    - "kl_divergence"
+    - "perplexity"
+  
+  # Early stopping
+  patience: 1000
+  min_improvement: 0.01
+
+# Hardware and Optimization - MEMORY OPTIMIZED
+optimization:
+  use_fp16: True  # ENABLED for memory savings
+  mixed_precision: false  # Disable autocast for stability (overrides use_fp16 during policy loss)
+  gradient_clipping: 0.5  # Tighter clipping
+  dataloader_num_workers: 4  # REDUCED from 8
+  pin_memory: True
+  adam_eps: 1.0e-5
+  
+  # Memory optimization
+  gradient_checkpointing: True  # ENABLED for memory savings
+  use_lora: False
+  memory_cleanup_interval: 5  # MORE FREQUENT cleanup
+  policy_chunk_size: 4  # REDUCED from 16 for memory
+  enable_kv_cache_for_generation: true  # Enable KV cache only during generation
+  energy_maintenance_interval: 0  # Disable extra maintenance compute by default
+  reference_update_tau: 0.99  # More conservative EMA for reference model
+  
+# Logging and Debugging
+logging:
+  log_interval: 10
+  save_samples: True
+  sample_interval: 100
+  max_samples_to_save: 10  # REDUCED from 50 for memory
+  wandb_project: "frodi-self-play-rl" 
+
+# Debug toggles
+debug:
+  nan_diagnostics: true

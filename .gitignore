@@ -1,0 +1,80 @@
+# ── Python ──────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+pip-wheel-metadata/
+*.whl
+
+# ── Virtual environments ─────────────────────────────────────────────────
+.venv/
+venv/
+env/
+ENV/
+
+# ── Jupyter ──────────────────────────────────────────────────────────────
+.ipynb_checkpoints/
+*.ipynb
+
+# ── HuggingFace / model caches ───────────────────────────────────────────
+.huggingface_cache/
+hf_cache/
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+
+# ── Container images ─────────────────────────────────────────────────────
+*.sif
+*.tar
+*.img
+
+# ── SLURM logs ───────────────────────────────────────────────────────────
+*.out
+*.err
+slurm-*.out
+logs/
+
+# ── Large data / corpora ─────────────────────────────────────────────────
+*_monolingual.txt
+*.parquet
+*.arrow
+
+# ── Generated outputs (reproducible from scripts) ────────────────────────
+outputs/
+analysis/data/
+evaluation/results/
+
+# ── OS / editor cruft ────────────────────────────────────────────────────
+.DS_Store
+.DS_Store?
+._*
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# ── Claude memory (local only, not for repo) ─────────────────────────────
+memory/
+
+# ── Secrets ──────────────────────────────────────────────────────────────
+.env
+*.env
+secrets/

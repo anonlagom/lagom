@@ -1,0 +1,57 @@
+# FRÓÐI Model Config — DPO → Self-Play GRPO
+#
+# Student starts from DPO fine-tuned Qwen3-1.7B (full weights, no LoRA).
+# Judge: Qwen/Qwen3-32B (4-bit NF4, on cuda:1).
+# CRITICAL: Qwen3 thinking mode must be disabled in all generation calls.
+
+student: "$PROJECT_DIR/frodi_data/dpo_model/dpo_base"
+reference: "$PROJECT_DIR/frodi_data/dpo_model/dpo_base"
+
+# No teacher needed (GRPO-only, no KD phase)
+teacher: "Qwen/Qwen3-32B"
+
+judge: "Qwen/Qwen3-32B"
+
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.1
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+
+teacher_quantization:
+  load_in_4bit: true
+  load_in_8bit: false
+  bnb_4bit_compute_dtype: "bfloat16"
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_use_double_quant: true
+
+judge_quantization:
+  load_in_4bit: true
+  load_in_8bit: false
+  bnb_4bit_compute_dtype: "bfloat16"
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_use_double_quant: true
+
+teacher_generation:
+  do_sample: false
+  temperature: 0.0
+  max_new_tokens: 512
+  enable_thinking: false
+
+student_generation:
+  do_sample: true
+  temperature: 0.7
+  top_p: 0.9
+  max_new_tokens: 256
+  enable_thinking: false
+
+output:
+  phase2_model_name: "frodi-dpo-sp-grpo-qwen3-1.7b"
+  save_dir: "$PROJECT_DIR/frodi_data/dpo_model/dpo_sp_grpo"

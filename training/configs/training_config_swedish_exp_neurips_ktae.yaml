@@ -1,0 +1,322 @@
+# FRODI Training Configuration - KTAE EXPERIMENT (EXP-NEURIPS-KTAE)
+# ============================================================================
+# EXPERIMENT: Key-Token Advantage Estimation for Token-Level RLHF
+# Based on: "Key-Token Advantage Estimation for Token-Level RLHF"
+#           Wei Sun, Wen Yang, Pu Jian et al. (CAS), arXiv 2025
+#
+# KEY HYPOTHESIS: Model-free token-level advantage estimation via chi-squared
+# statistical hypothesis testing on contingency tables can identify "critical
+# tokens" that determine success, enabling fine-grained credit assignment
+# without requiring additional critic networks.
+#
+# IMPLEMENTATION:
+# 1. For each token position t in GRPO group of K=4 rollouts:
+#    - Build 2x2 contingency table: (token_present x outcome_success)
+#    - Compute chi-squared statistic for token importance
+# 2. Blend token importance with GRPO group-relative advantage:
+#    A_KTAE(i,t) = A_GRPO(i) * ((1 - alpha) + alpha * w_t)
+# 3. Result: tokens that strongly correlate with success get higher weight
+#
+# EXPECTED OUTCOMES:
+# - Reduced reward hacking (fine-grained credit assignment)
+# - Better learning signal for long responses
+# - Improved accuracy with same training budget
+# ============================================================================
+
+# ============================================================================
+# KTAE CONFIGURATION (NEW FOR THIS EXPERIMENT)
+# ============================================================================
+
+ktae:
+  enabled: true  # Master switch for KTAE
+
+  # KTAE algorithm parameters
+  # alpha: blend coefficient between GRPO advantage and token importance
+  # At alpha=0: pure GRPO (sequence-level)
+  # At alpha=1: pure token importance weighting
+  ktae_alpha: 0.5  # Recommended range: 0.3-0.5
+
+  # Minimum samples required for valid chi-squared test
+  # GRPO uses K=4 samples per task, which is minimum for 2x2 contingency
+  min_samples_for_chi2: 4
+
+  # Token importance computation
+  chi2_smoothing: 1.0e-8  # Smoothing for division stability
+  importance_temperature: 1.0  # Temperature for softmax over chi2 values
+
+  # Token reward clipping (for stability)
+  token_importance_clip_min: 0.1  # Minimum importance weight
+  token_importance_clip_max: 3.0  # Maximum importance weight (prevents outliers)
+
+  # Contingency table configuration
+  reward_threshold: "median"  # How to binarize rewards: "median", "mean", or float
+  use_mutual_information: false  # If true, use MI instead of chi2 (experimental)
+
+  # Metrics tracking
+  log_token_importance: true
+  log_chi2_distribution: true
+  log_advantage_correlation: true
+
+  # Debug options
+  save_token_importance_samples: false  # Save sample token importance maps
+  importance_sample_interval: 100  # How often to save samples
+
+# ============================================================================
+# PHASE 1: KNOWLEDGE DISTILLATION - SKIPPED FOR THIS EXPERIMENT
+# ============================================================================
+# NOTE: All experiments focus on Phase 2 (RL). Phase 1 is assumed complete.
+
+distillation:
+  enabled: false
+  kd_checkpoint_path: "$PROJECT_DIR/frodi_data/distillation_swedish/cpt_checkpoint_epoch_1"
+  output_dir: "$PROJECT_DIR/frodi_data/distillation_swedish"
+
+# ============================================================================
+# PHASE 2: SELF-PLAY RL (GRPO) with KTAE Token-Level Advantages
+# ============================================================================
+# Changes from baseline:
+# - Token-level advantage weighting via chi-squared importance
+# - Fine-grained credit assignment for each token
+# - Reduced reward hacking through better gradient allocation
+
+rl:
+  output_dir: "$PROJECT_DIR/frodi_data/exp_checkpoints/exp_neurips_ktae"
+  iterations: 300  # Fresh run comparison
+  batch_size: 8  # Same as baseline
+  learning_rate: 5.0e-6  # Same as baseline
+  gradient_accumulation_steps: 4  # Same as baseline
+  max_length: 512  # Same as baseline
+
+  # GRPO parameters (same as baseline)
+  grpo_group_size: 4  # K=4 samples for chi-squared computation
+  ppo_epochs: 4
+
+  # ADAPTIVE KL CONTROL (same as baseline)
+  adap_kl_ctrl: true
+  init_kl_coef: 0.1
+  target: 0.1
+  horizon: 10000
+  kl_coef_min: 0.05
+  kl_coef_max: 0.5
+  advantage_clip: 3.0
+  advantage_epsilon: 1.0e-6
+  kl_decay: 0.95
+  kl_growth: 1.2
+
+  # Reference model update (same as baseline)
+  ref_update_interval: 1
+
+  # Reward weights (same as baseline - accuracy only)
+  reward_weights:
+    accuracy: 1.0
+    fluency: 0.0
+    reconstruction: 0.0
+    novelty: 0.0
+    grammar: 0.0
+    grammar_enabled: false
+
+  # Adaptive weights (same as baseline)
+  adaptive_weights: true
+  weight_update_interval: 100
+
+  # KL regularization (same as baseline)
+  kl_penalty_coef: 0.08
+  kl_penalty_warmup_steps: 500
+  max_kl_divergence: 5.0
+  entropy_penalty_weight: 0.01
+  min_response_tokens: 10
+  qa_min_response_tokens: 3
+  qa_short_response_advantage_margin: -0.5
+
+  # Reference model KL (same as baseline)
+  skip_reference_kl: false
+
+  # Pretraining loss (same as baseline)
+  pretraining_weight: 0.3
+  pretraining_samples_per_batch: 2
+
+  # Reward normalization (same as baseline)
+  reward_clip_min: -1.0
+  reward_clip_max: 1.0
+  reward_norm_momentum: 0.1
+  reward_downscale: 0.5
+
+  # Generation parameters (same as baseline)
+  generation:
+    max_new_tokens: 256
+    min_new_tokens: 5
+    temperature: 0.7
+    top_p: 0.9
+    top_k: 50
+    do_sample: true
+    repetition_penalty: 1.1
+
+# ============================================================================
+# CURRICULUM LEARNING (same as baseline)
+# ============================================================================
+
+curriculum:
+  max_buffer_size: 1000
+  initial_difficulty: 0.5
+  target_success_rate: 0.7
+  difficulty_adaptation_rate: 0.02
+
+  task_types:
+    translation: 0.6
+    qa: 0.4
+    summary: 0.0
+    reasoning: 0.0
+
+  temperature: 1.0
+  context_examples: 1
+
+# ============================================================================
+# TASK GENERATION (same as baseline)
+# ============================================================================
+
+task_generation:
+  min_text_length: 10
+  max_text_length: 150
+  novelty_threshold: 0.3
+  difficulty_estimation_samples: 2
+  validate_tasks: true
+  validation_timeout: 30
+
+# ============================================================================
+# EVALUATION
+# ============================================================================
+# Additional metrics for KTAE performance analysis
+
+evaluation:
+  eval_interval: 100
+  eval_batch_size: 16
+  num_iterations: 1
+  rolling_checkpoint_interval: 50
+
+  # Checkpoint management
+  submit_eval_jobs: true
+  save_interval: 100
+  max_checkpoints_to_keep: 3
+
+  # Best model selection
+  track_best_model: true
+  best_model_metric: "aggregate_score"
+
+  # EuroEval configuration
+  euroeval:
+    language: "sv"
+    evaluate_val_split: true
+    trust_remote_code: true
+    cache_dir: "$PROJECT_DIR/euroeval/.euroeval_cache"
+    container: "$PROJECT_DIR/euroeval.sif"
+
+  # Swedish benchmarks
+  swedish_benchmarks:
+    - swerec
+    - scala-sv
+    - suc3
+    - scandiqa-sv
+    - swedn
+    - mmlu-sv
+    - hellaswag-sv
+
+  # Training metrics (extended for KTAE)
+  training_metrics:
+    - "average_reward"
+    - "success_rate"
+    - "task_diversity"
+    - "kl_divergence"
+    - "perplexity"
+    # KTAE specific metrics
+    - "avg_chi2_statistic"
+    - "token_importance_entropy"
+    - "advantage_correlation"
+    - "critical_token_ratio"
+    - "response_length_variance"
+
+  early_stopping: false
+  patience: 1000
+  min_improvement: 0.01
+
+# ============================================================================
+# OPTIMIZATION
+# ============================================================================
+# NOTE: KTAE adds minimal overhead (~5-10%) for chi-squared computation
+
+optimization:
+  use_fp16: true
+  mixed_precision: true
+  gradient_clipping: 1.0
+  dataloader_num_workers: 4
+  pin_memory: true
+  adam_eps: 1.0e-5
+
+  gradient_checkpointing: true
+  use_lora: false
+  memory_cleanup_interval: 5
+  policy_chunk_size: 2
+  enable_kv_cache_for_generation: true
+  energy_maintenance_interval: 50
+
+  # GPU warmup
+  gpu_warmup_enabled: true
+  gpu_warmup_duration: 30
+
+  # Reference model update
+  reference_update_tau: 0.95
+  reference_sync_tau: 0.95
+
+  # Gradient spike detection
+  grad_spike_threshold: 75.0
+  grad_spike_up: 3
+  grad_spike_down: 1
+  reference_blend_alpha: 0.3
+
+# ============================================================================
+# LOGGING
+# ============================================================================
+
+logging:
+  log_interval: 5
+  save_samples: true
+  sample_interval: 50
+  max_samples_to_save: 20
+  wandb_project: "frodi-swedish-exp-neurips-ktae"
+
+# ============================================================================
+# DEBUG
+# ============================================================================
+
+debug:
+  nan_diagnostics: true
+  log_ktae_details: false  # Set to true for detailed KTAE logging (verbose)
+  save_chi2_matrices: false  # Set to true to save contingency tables
+
+# ============================================================================
+# PROMPTS (same as baseline)
+# ============================================================================
+
+prompts:
+  system_translation: "Du ar en oversattare. Oversatt anvandarens text korrekt. Ge endast oversattningen utan forklaringar, resonemang eller kommentarer."
+  system_qa_sv: "Du ar en precis fraga-svar-assistent. Besvara fragor endast baserat pa den givna kontexten och svara tydligt och koncist pa svenska."
+  system_qa_en: "You are a precise question answering assistant. Answer the question using only the provided context. Respond clearly and concisely in English."
+  system_summary: "Du ar en precis sammanfattare. Sammanfatta texten i tva till tre meningar, hall dig till fakta och lagg inte till ny information."
+  system_summary_source: "Du utokar foljande kontext till ett sammanhangande stycke med fyra till sex meningar. Hall dig helt till fakta och lagg endast till detaljer som ar implicita i kontexten."
+
+# ============================================================================
+# EXPERIMENT METADATA
+# ============================================================================
+
+experiment:
+  name: "EXP-NEURIPS-KTAE"
+  description: "Key-Token Advantage Estimation for fine-grained credit assignment"
+  hypothesis: "Chi-squared token importance weighting reduces reward hacking and improves accuracy"
+  baseline: "training_config_swedish.yaml"
+  paper_reference: "Key-Token Advantage Estimation for Token-Level RLHF (Wei Sun et al., CAS, arXiv 2025)"
+  expected_runtime_multiplier: 1.1  # ~10% overhead for chi2 computation
+  key_metrics:
+    - "euroeval_aggregate_score"
+    - "avg_chi2_statistic"
+    - "critical_token_ratio"
+    - "average_reward"
+    - "response_length_variance"

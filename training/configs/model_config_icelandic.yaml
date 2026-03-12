@@ -1,0 +1,53 @@
+# FRÓÐI Model Configuration - ICELANDIC ADAPTATION
+#
+# Models for Icelandic Language Training Pipeline
+# Phase 1: Knowledge Distillation (CPT + SFT)
+# Phase 2: GRPO Self-Play RL
+
+# Student model (to be trained)
+student: "Qwen/Qwen3-1.7B"
+
+# Teacher model for distillation (Phase 1)
+teacher: "Qwen/Qwen3-32B"
+
+# Judge model for GRPO (Phase 2)
+# Using same as teacher for consistency
+judge: "Qwen/Qwen3-32B"
+
+# Quantization settings (for large models on limited GPU memory)
+quantization:
+  teacher:
+    enabled: true
+    load_in_4bit: true
+    load_in_8bit: false
+    bnb_4bit_compute_dtype: "bfloat16"
+    bnb_4bit_quant_type: "nf4"
+    bnb_4bit_use_double_quant: true
+  judge:
+    enabled: true
+    load_in_4bit: true
+    load_in_8bit: false
+    bnb_4bit_compute_dtype: "bfloat16"
+    bnb_4bit_quant_type: "nf4"
+    bnb_4bit_use_double_quant: true
+
+# Device mapping
+device_map:
+  student: 0
+  teacher: 1
+  judge: 1
+
+# Model-specific generation settings
+generation:
+  teacher:
+    do_sample: false
+    temperature: 0.0
+    max_new_tokens: 512
+    enable_thinking: false  # Disable Qwen3 thinking mode for deterministic outputs
+  student:
+    do_sample: true
+    temperature: 0.7
+    top_p: 0.9
+    max_new_tokens: 256
+    enable_thinking: false
+

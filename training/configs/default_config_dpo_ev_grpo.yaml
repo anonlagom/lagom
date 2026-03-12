@@ -1,0 +1,26 @@
+# FRÓÐI Default Config — DPO → EuroEval GRPO
+project_name: "frodi-dpo-ev-grpo"
+base_dir: "$HOME/lagom"
+seed: 42
+
+languages:
+  source: "sv"
+  target: "en"
+
+data:
+  source_lang: "sv"
+  target_lang: "en"
+  seed_tasks_path: "$PROJECT_DIR/frodi_data/seed_tasks.jsonl"
+  source_corpus: "$PROJECT_DIR/frodi_data/swedish_monolingual.txt"
+  target_corpus: "$PROJECT_DIR/frodi_data/english_monolingual.txt"
+  parallel_data: "$PROJECT_DIR/frodi_data/parallel_translation_sv_en.jsonl"
+  qa_data: "$PROJECT_DIR/frodi_data/qa_data_swedish.jsonl"
+  local_data_dir: "$PROJECT_DIR/frodi_data"
+  hf_cache_dir: "$PROJECT_DIR/.huggingface_cache"
+
+# EuroEval training data directory (contains *_train.json files)
+euroeval_train_dir: "$PROJECT_DIR/euroeval/train_sets/sv"
+
+logging:
+  level: "INFO"
+  log_file: "logs/frodi_dpo_ev_grpo_training.log"

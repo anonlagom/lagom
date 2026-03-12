@@ -1,0 +1,92 @@
+# FRÓÐI Model Configuration - NUMERIC JUDGE EXPERIMENT (EXP-REWARD-NUMERIC-JUDGE)
+#
+# This experiment uses numeric 1-10 scoring from the judge instead of binary YES/NO.
+#
+# EXPERIMENT ID: EXP-REWARD-NUMERIC-JUDGE
+#
+# Models are identical to baseline for fair comparison:
+#   - Student: Qwen/Qwen3-1.7B (fine-tuned from SFT checkpoint)
+#   - Judge: Qwen/Qwen3-32B (4-bit quantized)
+
+# Student model - start from CPT checkpoint (same as baseline for fair comparison)
+# NOTE: Baseline uses cpt_checkpoint_epoch_1, not SFT checkpoint
+student: "$PROJECT_DIR/frodi_data/distillation_swedish/cpt_checkpoint_epoch_1"
+
+# Judge model for numeric 1-10 scoring
+# Using Qwen3-32B for consistent comparison with baseline
+judge: "Qwen/Qwen3-32B"
+
+# Teacher model - same as judge for generating reference outputs
+# The numeric judge compares student outputs against teacher-generated references
+teacher: "Qwen/Qwen3-32B"
+
+# Reference model (same architecture as student)
+reference: "$PROJECT_DIR/frodi_data/distillation_swedish/cpt_checkpoint_epoch_1"
+
+# LoRA configuration (if using LoRA for memory efficiency)
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.1
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+
+# Teacher/Judge model quantization for memory efficiency
+# Required for 32B model on single GPU
+teacher_quantization:
+  load_in_8bit: false
+  load_in_4bit: true
+  bnb_4bit_compute_dtype: "bfloat16"
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_use_double_quant: true
+
+# Judge model quantization (same as teacher)
+judge_quantization:
+  load_in_8bit: false
+  load_in_4bit: true
+  bnb_4bit_compute_dtype: "bfloat16"
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_use_double_quant: true
+
+# Generation settings for teacher (deterministic for reference outputs)
+teacher_generation:
+  do_sample: false
+  temperature: 0.0
+  max_new_tokens: 256  # Reference outputs should be concise
+  enable_thinking: false
+
+# Generation settings for judge (deterministic scoring)
+# The judge outputs JSON: {"REASONING": "...", "SCORE": N}
+judge_generation:
+  do_sample: false
+  temperature: 0.0
+  max_new_tokens: 256  # Enough for reasoning + score
+  enable_thinking: false
+
+# Generation settings for student
+student_generation:
+  do_sample: true
+  temperature: 0.7
+  top_p: 0.9
+  max_new_tokens: 256
+  enable_thinking: false
+
+# Output paths for trained models
+output:
+  phase2_model_name: "frodi-swedish-qwen3-1.7b-grpo-numeric-judge"
+  save_dir: "$PROJECT_DIR/frodi_data/exp_checkpoints/exp_reward_numeric_judge"
+
+# CPT checkpoint path (starting point for GRPO - same as baseline)
+cpt_checkpoint: "$PROJECT_DIR/frodi_data/distillation_swedish/cpt_checkpoint_epoch_1"
+
+# Experiment metadata
+experiment:
+  id: "EXP-REWARD-NUMERIC-JUDGE"
+  description: "Numeric 1-10 judge scoring instead of binary YES/NO feedback"
+  baseline_comparison: "frodi_trainer_swedish.py with TeacherStudentSimpleRewardSwedish"

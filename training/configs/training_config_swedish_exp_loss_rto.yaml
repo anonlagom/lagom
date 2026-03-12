@@ -1,0 +1,333 @@
+# FRODI Training Configuration - RTO EXPERIMENT (EXP-LOSS-RTO)
+# ============================================================================
+# EXPERIMENT: Reinforced Token Optimization - DPO Meets PPO
+# Based on: "DPO Meets PPO: Token-level MDP for Language Model Alignment"
+#
+# KEY HYPOTHESIS: Combining DPO's implicit token-level rewards with PPO's
+# online policy optimization yields better credit assignment than sequence-level
+# GRPO advantages.
+#
+# IMPLEMENTATION:
+# 1. Derive per-token rewards from DPO formulation:
+#    r_t(s_t, a_t) = beta * (log pi_ref(a_t|s_t) - log pi_theta(a_t|s_t))
+# 2. Compute GAE advantages at token level
+# 3. Use PPO-style clipped surrogate objective
+#
+# EXPECTED OUTCOMES:
+# - Better credit assignment for long sequences
+# - More stable training than sequence-level GRPO
+# - Improved performance on reasoning/multi-step tasks
+# ============================================================================
+
+# ============================================================================
+# RTO CONFIGURATION (NEW FOR THIS EXPERIMENT)
+# ============================================================================
+
+rto:
+  enabled: true  # Master switch for RTO
+
+  # DPO-derived reward parameters
+  # beta controls the scale of implicit rewards from probability ratios
+  beta: 0.1  # Same as init_kl_coef for consistency
+
+  # GAE (Generalized Advantage Estimation) parameters
+  # gamma: discount factor for future rewards
+  # gae_lambda: bias-variance tradeoff for GAE (1.0 = full TD, 0.0 = Monte Carlo)
+  gamma: 0.99
+  gae_lambda: 0.95
+
+  # PPO clipping parameters
+  # clip_range: PPO surrogate clipping (standard is 0.2)
+  clip_range: 0.2
+  clip_range_value: 0.2  # Optional: clip value function updates
+
+  # Token-level reward computation
+  # reward_smoothing: Apply exponential smoothing to per-token rewards
+  reward_smoothing: false
+  smoothing_alpha: 0.1
+
+  # Per-token reward normalization
+  # normalize_token_rewards: Normalize rewards within each sequence
+  normalize_token_rewards: true
+  reward_clip_min: -5.0  # Per-token reward clipping
+  reward_clip_max: 5.0
+
+  # Value function (critic) configuration
+  # RTO can optionally use a value function for variance reduction
+  use_value_function: false  # Set true to add value head (more memory)
+  value_loss_coef: 0.5
+
+  # Entropy bonus (same as baseline but at token level)
+  entropy_coef: 0.01
+
+  # Sequence-level baseline (for comparison)
+  # If true, also compute sequence-level advantage for hybrid
+  use_sequence_baseline: true
+  sequence_weight: 0.3  # Weight of sequence-level signal vs token-level
+
+  # Metrics tracking
+  log_token_rewards: true
+  log_gae_statistics: true
+
+# ============================================================================
+# PHASE 1: KNOWLEDGE DISTILLATION - SKIPPED FOR THIS EXPERIMENT
+# ============================================================================
+# NOTE: All experiments focus on Phase 2 (RL). Phase 1 is assumed complete.
+# We use the KD checkpoint from the baseline training run.
+
+distillation:
+  # Skip Phase 1 - use existing KD checkpoint
+  enabled: false
+
+  # Checkpoint path (will be loaded for Phase 2)
+  kd_checkpoint_path: "$PROJECT_DIR/frodi_data/distillation_swedish/cpt_checkpoint_epoch_1"
+
+  output_dir: "$PROJECT_DIR/frodi_data/distillation_swedish"
+
+# ============================================================================
+# PHASE 2: SELF-PLAY RL with TOKEN-LEVEL REWARDS (RTO)
+# ============================================================================
+# Changes from baseline:
+# - Token-level rewards derived from log probability ratios
+# - GAE advantage computation at token level
+# - PPO-style clipped surrogate objective
+
+rl:
+  output_dir: "$PROJECT_DIR/frodi_data/exp_checkpoints/exp_loss_rto"
+  iterations: 300  # Fresh run comparison (matching baseline, CDG, and power sampling)
+  batch_size: 8  # Same as baseline
+  learning_rate: 5.0e-6  # Same as baseline
+  gradient_accumulation_steps: 4  # Same as baseline
+  max_length: 512  # Same as baseline
+
+  # GRPO parameters (base, but RTO modifies the loss computation)
+  grpo_group_size: 4
+  ppo_epochs: 4
+
+  # ADAPTIVE KL CONTROL (same as baseline)
+  adap_kl_ctrl: true
+  init_kl_coef: 0.1
+  target: 0.1
+  horizon: 10000
+  kl_coef_min: 0.05
+  kl_coef_max: 0.5
+  advantage_clip: 3.0
+  advantage_epsilon: 1.0e-6
+  kl_decay: 0.95
+  kl_growth: 1.2
+
+  # Reference model update (same as baseline)
+  ref_update_interval: 1
+
+  # Reward weights (same as baseline - accuracy only)
+  reward_weights:
+    accuracy: 1.0
+    fluency: 0.0
+    reconstruction: 0.0
+    novelty: 0.0
+    grammar: 0.0
+    grammar_enabled: false
+
+  # Adaptive weights (same as baseline)
+  adaptive_weights: true
+  weight_update_interval: 100
+
+  # KL regularization (same as baseline)
+  kl_penalty_coef: 0.08
+  kl_penalty_warmup_steps: 500
+  max_kl_divergence: 5.0
+  entropy_penalty_weight: 0.01
+  min_response_tokens: 10
+  qa_min_response_tokens: 3
+  qa_short_response_advantage_margin: -0.5
+
+  # Reference model KL (same as baseline)
+  skip_reference_kl: false
+
+  # Pretraining loss (same as baseline)
+  pretraining_weight: 0.3
+  pretraining_samples_per_batch: 2
+
+  # Reward normalization (same as baseline)
+  reward_clip_min: -1.0
+  reward_clip_max: 1.0
+  reward_norm_momentum: 0.1
+  reward_downscale: 0.5
+
+  # Generation parameters (same as baseline)
+  generation:
+    max_new_tokens: 256
+    min_new_tokens: 5
+    temperature: 0.7
+    top_p: 0.9
+    top_k: 50
+    do_sample: true
+    repetition_penalty: 1.1
+
+# ============================================================================
+# CURRICULUM LEARNING (same as baseline)
+# ============================================================================
+
+curriculum:
+  max_buffer_size: 1000
+  initial_difficulty: 0.5
+  target_success_rate: 0.7
+  difficulty_adaptation_rate: 0.02
+
+  # Task distribution (same as baseline - translation + QA only)
+  task_types:
+    translation: 0.6
+    qa: 0.4
+    summary: 0.0
+    reasoning: 0.0
+
+  temperature: 1.0
+  context_examples: 1
+
+# ============================================================================
+# TASK GENERATION (same as baseline)
+# ============================================================================
+
+task_generation:
+  min_text_length: 10
+  max_text_length: 150
+  novelty_threshold: 0.3
+  difficulty_estimation_samples: 2
+  validate_tasks: true
+  validation_timeout: 30
+
+# ============================================================================
+# EVALUATION
+# ============================================================================
+# Additional metrics for RTO performance analysis
+
+evaluation:
+  eval_interval: 100  # Permanent checkpoints saved every 100 iterations
+  rolling_checkpoint_interval: 50  # Rolling checkpoint at 50, overwritten at 100
+  eval_batch_size: 16
+  num_iterations: 1
+
+  # Checkpoint management
+  submit_eval_jobs: true
+  save_interval: 100
+  max_checkpoints_to_keep: 3
+
+  # Best model selection
+  track_best_model: true
+  best_model_metric: "aggregate_score"
+
+  # EuroEval configuration (same as baseline)
+  euroeval:
+    language: "sv"
+    evaluate_val_split: true
+    trust_remote_code: true
+    cache_dir: "$PROJECT_DIR/euroeval/.euroeval_cache"
+    container: "$PROJECT_DIR/euroeval.sif"
+
+  # Swedish benchmarks (same as baseline)
+  swedish_benchmarks:
+    - swerec
+    - scala-sv
+    - suc3
+    - scandiqa-sv
+    - swedn
+    - mmlu-sv
+    - hellaswag-sv
+
+  # Training metrics (extended for RTO)
+  training_metrics:
+    - "average_reward"
+    - "success_rate"
+    - "task_diversity"
+    - "kl_divergence"
+    - "perplexity"
+    # RTO specific metrics
+    - "token_reward_mean"
+    - "token_reward_std"
+    - "gae_advantage_mean"
+    - "gae_advantage_std"
+    - "ppo_clip_fraction"
+    - "sequence_vs_token_correlation"
+
+  early_stopping: false
+  patience: 1000
+  min_improvement: 0.01
+
+# ============================================================================
+# OPTIMIZATION
+# ============================================================================
+# NOTE: RTO has similar computational cost to baseline (no MCMC overhead)
+
+optimization:
+  use_fp16: true
+  mixed_precision: true
+  gradient_clipping: 1.0
+  dataloader_num_workers: 4
+  pin_memory: true
+  adam_eps: 1.0e-5
+
+  gradient_checkpointing: true
+  use_lora: false
+  memory_cleanup_interval: 5
+  policy_chunk_size: 2
+  enable_kv_cache_for_generation: true
+  energy_maintenance_interval: 50
+
+  # Reference model update (same as baseline)
+  reference_update_tau: 0.95
+  reference_sync_tau: 0.95
+
+  # Gradient spike detection (same as baseline)
+  grad_spike_threshold: 75.0
+  grad_spike_up: 3
+  grad_spike_down: 1
+  reference_blend_alpha: 0.3
+
+# ============================================================================
+# LOGGING
+# ============================================================================
+
+logging:
+  log_interval: 5
+  save_samples: true
+  sample_interval: 50
+  max_samples_to_save: 20
+  wandb_project: "frodi-swedish-exp-loss-rto"  # Experiment-specific W&B project
+
+# ============================================================================
+# DEBUG
+# ============================================================================
+
+debug:
+  nan_diagnostics: true
+  # RTO debug options
+  log_token_level_details: false  # Set to true for detailed token-level logging (verbose)
+  save_gae_traces: false  # Set to true to save full GAE computation traces
+
+# ============================================================================
+# PROMPTS (same as baseline)
+# ============================================================================
+
+prompts:
+  system_translation: "Du ar en oversattare. Oversatt anvandarens text korrekt. Ge endast oversattningen utan forklaringar, resonemang eller kommentarer."
+  system_qa_sv: "Du ar en precis fraga-svar-assistent. Besvara fragor endast baserat pa den givna kontexten och svara tydligt och koncist pa svenska."
+  system_qa_en: "You are a precise question answering assistant. Answer the question using only the provided context. Respond clearly and concisely in English."
+  system_summary: "Du ar en precis sammanfattare. Sammanfatta texten i tva till tre meningar, hall dig till fakta och lagg inte till ny information."
+  system_summary_source: "Du utokar foljande kontext till ett sammanhangande stycke med fyra till sex meningar. Hall dig helt till fakta och lagg endast till detaljer som ar implicita i kontexten."
+
+# ============================================================================
+# EXPERIMENT METADATA
+# ============================================================================
+
+experiment:
+  name: "EXP-LOSS-RTO"
+  description: "Reinforced Token Optimization - DPO-derived per-token rewards with GAE"
+  hypothesis: "Token-level credit assignment improves performance over sequence-level GRPO"
+  baseline: "training_config_swedish.yaml"
+  paper_reference: "DPO Meets PPO: Token-level MDP for Language Model Alignment"
+  expected_runtime_multiplier: 1.1  # ~10% overhead for GAE computation
+  key_metrics:
+    - "euroeval_aggregate_score"
+    - "token_reward_mean"
+    - "gae_advantage_mean"
+    - "average_reward"

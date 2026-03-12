@@ -1,0 +1,106 @@
+# FRODI Model Configuration - ADAPTIVE POWER EXPERIMENT (EXP-NEURIPS-ADAPTIVE-POWER)
+# ============================================================================
+# Model setup for Difficulty-Adaptive Power Sampling experiment
+#
+# Uses the same model configuration as baseline Swedish GRPO:
+# - Student: Qwen3-1.7B (from KD checkpoint)
+# - Judge: Qwen3-32B (4-bit quantized for GRPO rewards)
+#
+# The adaptive power experiment modifies inference-time sampling, not model architecture.
+# ============================================================================
+
+# ============================================================================
+# STUDENT MODEL (Policy Model)
+# ============================================================================
+
+# Path to the student model from Knowledge Distillation
+# This should point to the CPT checkpoint from Phase 1
+student: "$PROJECT_DIR/frodi_data/distillation_swedish/cpt_checkpoint_epoch_1"
+
+# Alternative: Use a HuggingFace model ID
+# student: "Qwen/Qwen3-1.7B"
+
+# CPT checkpoint path (same as student for this experiment)
+cpt_checkpoint: "$PROJECT_DIR/frodi_data/distillation_swedish/cpt_checkpoint_epoch_1"
+
+# ============================================================================
+# JUDGE MODEL (Reward/Critic Model for GRPO)
+# ============================================================================
+
+# Qwen3-32B for high-quality reward judgments
+judge: "Qwen/Qwen3-32B"
+
+# Quantization config for judge model (4-bit NF4)
+# This allows running the 32B model on limited GPU memory
+judge_quantization:
+  load_in_4bit: true
+  load_in_8bit: false
+  bnb_4bit_compute_dtype: "bfloat16"
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_use_double_quant: true
+
+# ============================================================================
+# TEACHER MODEL (for distillation - not used in GRPO phase)
+# ============================================================================
+
+teacher: "Qwen/Qwen3-32B"
+
+# Teacher quantization (same as judge)
+teacher_quantization:
+  load_in_4bit: true
+  load_in_8bit: false
+  bnb_4bit_compute_dtype: "bfloat16"
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_use_double_quant: true
+
+# ============================================================================
+# OUTPUT MODEL NAMES
+# ============================================================================
+
+output:
+  # Final model name after GRPO training
+  phase2_model_name: "frodi-swedish-qwen3-1.7b-grpo-exp-neurips-adaptive-power"
+  
+  # Checkpoint naming
+  checkpoint_prefix: "exp-neurips-adaptive-power"
+  
+  # Save directory
+  save_dir: "$PROJECT_DIR/frodi_data/exp_checkpoints/exp_neurips_adaptive_power"
+
+# ============================================================================
+# MODEL LOADING OPTIONS
+# ============================================================================
+
+model_loading:
+  # Device mapping
+  # For multi-GPU: student on GPU 0, judge on GPU 1
+  student_device: 0
+  judge_device: 1
+  
+  # Trust remote code (required for Qwen models)
+  trust_remote_code: true
+  
+  # Use BFloat16 for student model
+  student_dtype: "bfloat16"
+  
+  # Attention implementation
+  attn_implementation: "flash_attention_2"
+  
+  # Memory optimization
+  low_cpu_mem_usage: true
+
+# ============================================================================
+# TOKENIZER OPTIONS
+# ============================================================================
+
+tokenizer:
+  # Padding configuration
+  padding_side: "left"
+  truncation_side: "right"
+  
+  # Max length for tokenization
+  max_length: 2048
+  
+  # Add EOS token as pad token
+  use_eos_as_pad: true
+

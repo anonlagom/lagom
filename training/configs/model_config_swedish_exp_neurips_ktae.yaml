@@ -1,0 +1,100 @@
+# FRODI Model Configuration - KTAE EXPERIMENT (EXP-NEURIPS-KTAE)
+# ============================================================================
+# EXPERIMENT: Key-Token Advantage Estimation for Token-Level RLHF
+#
+# This experiment uses the same models as baseline. KTAE is a training-time
+# optimization that modifies advantage computation, not the model architecture.
+# All model configurations are identical to baseline.
+#
+# Phase 2 (GRPO Self-Play RL with KTAE):
+#   - Student: Fine-tuned from Phase 1 KD checkpoint
+#   - Judge: Qwen/Qwen3-32B (same as baseline)
+#   - Reference: Same architecture as student
+#
+# KTAE adds token-level importance weighting to GRPO advantages via
+# chi-squared statistical analysis of token-outcome correlations.
+# ============================================================================
+
+# Student model - using KD checkpoint from Phase 1
+student: "$PROJECT_DIR/frodi_data/distillation_swedish/cpt_checkpoint_epoch_1"
+
+# Base student model (for reference model initialization if needed)
+student_base: "$PROJECT_DIR/euroeval/.euroeval_cache/model_cache/Qwen--Qwen3-1.7B/models--Qwen--Qwen3-1.7B/snapshots/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"
+
+# Teacher model (not used in Phase 2 but kept for compatibility)
+teacher: "Qwen/Qwen3-32B"
+
+# Judge model for Phase 2 GRPO reward computation
+judge: "Qwen/Qwen3-32B"
+
+# Reference model - initialized from student, updated during training
+reference: "$PROJECT_DIR/frodi_data/distillation_swedish/cpt_checkpoint_epoch_1"
+
+# LoRA configuration (same as baseline)
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.1
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+
+# Teacher model quantization (same as baseline)
+teacher_quantization:
+  load_in_8bit: false
+  load_in_4bit: true
+  bnb_4bit_compute_dtype: "bfloat16"
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_use_double_quant: true
+
+# Judge model quantization (same as baseline)
+judge_quantization:
+  load_in_8bit: false
+  load_in_4bit: true
+  bnb_4bit_compute_dtype: "bfloat16"
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_use_double_quant: true
+
+# Teacher generation settings (same as baseline)
+teacher_generation:
+  do_sample: false
+  temperature: 0.0
+  max_new_tokens: 512
+  enable_thinking: false
+
+# Student generation settings (same as baseline)
+student_generation:
+  do_sample: true
+  temperature: 0.7
+  top_p: 0.9
+  max_new_tokens: 256
+  enable_thinking: false
+
+# Output paths for experiment
+output:
+  phase1_model_name: "frodi-swedish-student-kd-v2"
+  phase2_model_name: "frodi-swedish-qwen3-1.7b-grpo-exp-neurips-ktae"
+  save_dir: "$PROJECT_DIR/frodi_data/exp_checkpoints/exp_neurips_ktae"
+
+# KD checkpoint path (starting point for this experiment)
+cpt_checkpoint: "$PROJECT_DIR/frodi_data/distillation_swedish/cpt_checkpoint_epoch_1"
+
+# ============================================================================
+# EXPERIMENT METADATA
+# ============================================================================
+
+experiment:
+  name: "EXP-NEURIPS-KTAE"
+  model_changes: "None - KTAE is training-time advantage computation optimization"
+  notes: |
+    This experiment tests Key-Token Advantage Estimation (KTAE).
+    KTAE uses chi-squared statistical tests to identify "critical tokens"
+    that determine success vs failure across GRPO group samples.
+    Token importance weights are blended with GRPO advantages:
+    A_KTAE(i,t) = A_GRPO(i) * ((1 - alpha) + alpha * w_t)
+    where w_t is the softmax-normalized chi-squared importance.

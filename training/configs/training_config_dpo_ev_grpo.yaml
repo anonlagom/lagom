@@ -1,0 +1,206 @@
+# FRÓÐI Training Config — DPO → EuroEval GRPO
+# 400 iterations, persistent checkpoints at every 100th iteration,
+# rolling current_checkpoint for crash recovery.
+
+# ============================================================================
+# PHASE 2: EUROEVAL RL (GRPO)
+# ============================================================================
+
+rl:
+  output_dir: "$PROJECT_DIR/frodi_data/dpo_model/dpo_ev_grpo"
+  iterations: 400
+  batch_size: 8
+  learning_rate: 5.0e-6
+  gradient_accumulation_steps: 4
+  max_length: 512
+
+  # GRPO parameters
+  grpo_group_size: 4
+  ppo_epochs: 4
+
+  # Adaptive KL control — target must match actual KL scale (0.01–0.20)
+  adap_kl_ctrl: true
+  init_kl_coef: 0.1
+  target: 0.1
+  horizon: 10000
+  kl_coef_min: 0.05
+  kl_coef_max: 0.5
+  advantage_clip: 3.0
+  advantage_epsilon: 1.0e-6
+  kl_decay: 0.95
+  kl_growth: 1.2
+
+  # Reference updated every optimizer step
+  ref_update_interval: 1
+
+  # Reward — accuracy only (ablation baseline)
+  reward_weights:
+    accuracy: 1.0
+    fluency: 0.0
+    reconstruction: 0.0
+    novelty: 0.0
+    grammar: 0.0
+    grammar_enabled: false
+
+  adaptive_weights: true
+  weight_update_interval: 100
+
+  kl_penalty_coef: 0.08
+  kl_penalty_warmup_steps: 500
+  max_kl_divergence: 5.0
+  entropy_penalty_weight: 0.01
+  min_response_tokens: 10
+  qa_min_response_tokens: 3
+  qa_short_response_advantage_margin: -0.5
+
+  skip_reference_kl: false
+
+  # Pretraining loss — anti-forgetting LM objective
+  pretraining_weight: 0.3
+  pretraining_samples_per_batch: 2
+
+  reward_clip_min: -1.0
+  reward_clip_max: 1.0
+  reward_norm_momentum: 0.1
+  reward_downscale: 0.5
+
+  generation:
+    max_new_tokens: 256
+    min_new_tokens: 5
+    temperature: 0.7
+    top_p: 0.9
+    top_k: 50
+    do_sample: true
+    repetition_penalty: 1.1
+
+# ============================================================================
+# CURRICULUM
+# ============================================================================
+
+curriculum:
+  max_buffer_size: 1000
+  initial_difficulty: 0.5
+  target_success_rate: 0.7
+  difficulty_adaptation_rate: 0.02
+
+  task_types:
+    translation: 0.0
+    qa: 0.0
+    summary: 0.0
+    reasoning: 0.0
+
+  temperature: 1.0
+  context_examples: 1
+
+# ============================================================================
+# TASK GENERATION
+# ============================================================================
+
+task_generation:
+  min_text_length: 10
+  max_text_length: 150
+  novelty_threshold: 0.3
+  difficulty_estimation_samples: 2
+  validate_tasks: true
+  validation_timeout: 30
+
+# ============================================================================
+# EVALUATION
+# ============================================================================
+
+evaluation:
+  eval_interval: 100           # Persistent checkpoint every 100 iterations
+  eval_batch_size: 16
+  num_iterations: 1
+
+  # No parallel EuroEval jobs during training — checkpoints kept locally
+  submit_eval_jobs: false
+
+  save_interval: 100
+  max_checkpoints_to_keep: 10  # Keep all 4 persistent checkpoints (400 / 100)
+
+  track_best_model: true
+  best_model_metric: "aggregate_score"
+
+  euroeval:
+    language: "sv"
+    evaluate_val_split: true
+    trust_remote_code: true
+    cache_dir: "$PROJECT_DIR/euroeval/.euroeval_cache"
+    container: "$PROJECT_DIR/euroeval.sif"
+
+  swedish_benchmarks:
+    - swerec
+    - scala-sv
+    - suc3
+    - scandiqa-sv
+    - swedn
+    - mmlu-sv
+    - hellaswag-sv
+
+  training_metrics:
+    - "average_reward"
+    - "success_rate"
+    - "task_diversity"
+    - "kl_divergence"
+    - "perplexity"
+
+  early_stopping: false
+  patience: 1000
+  min_improvement: 0.01
+
+# ============================================================================
+# OPTIMIZATION
+# ============================================================================
+
+optimization:
+  use_fp16: true
+  mixed_precision: true
+  gradient_clipping: 1.0
+  dataloader_num_workers: 4
+  pin_memory: true
+  adam_eps: 1.0e-5
+
+  gradient_checkpointing: true
+  use_lora: false
+  memory_cleanup_interval: 5
+  policy_chunk_size: 2
+  enable_kv_cache_for_generation: true
+  energy_maintenance_interval: 50
+
+  reference_update_tau: 0.95
+  reference_sync_tau: 0.95
+
+  grad_spike_threshold: 75.0
+  grad_spike_up: 3
+  grad_spike_down: 1
+  reference_blend_alpha: 0.3
+
+# ============================================================================
+# LOGGING
+# ============================================================================
+
+logging:
+  log_interval: 5
+  save_samples: true
+  sample_interval: 100
+  max_samples_to_save: 10
+  wandb_project: "frodi-dpo-ev-grpo"
+
+# ============================================================================
+# DEBUG
+# ============================================================================
+
+debug:
+  nan_diagnostics: true
+
+# ============================================================================
+# PROMPTS
+# ============================================================================
+
+prompts:
+  system_translation: "Du är en översättare. Översätt användarens text korrekt. Ge endast översättningen utan förklaringar, resonemang eller kommentarer."
+  system_qa_sv: "Du är en precis fråga-svar-assistent. Besvara frågor endast baserat på den givna kontexten och svara tydligt och koncist på svenska."
+  system_qa_en: "You are a precise question answering assistant. Answer the question using only the provided context. Respond clearly and concisely in English."
+  system_summary: "Du är en precis sammanfattare. Sammanfatta texten i två till tre meningar, håll dig till fakta och lägg inte till ny information."
+  system_summary_source: "Du utökar följande kontext till ett sammanhängande stycke med fyra till sex meningar. Håll dig helt till fakta och lägg endast till detaljer som är implicita i kontexten."

@@ -1,0 +1,47 @@
+0.21.0-py310ha92566c_0
+0.31.2-py310h06a4308_0
+
+#pycache
+__pycache__/
+
+#venv
+venv/
+
+#env
+.env
+
+#logs
+
+#ignore all check points
+checkpoints/
+
+#ignore files with *.Identifier
+*.Identifier
+
+#ignore files with *.Identifier
+*.Identifier
+
+#ignore files with *.Identifier
+*.Identifier
+
+#ignore files with *.Identifier
+*.Identifier
+
+#ignore miniconda sh file
+Miniconda3-latest-Linux-x86_64.sh
+
+#local data
+/local_data/
+/.huggingface_cache/
+
+logs/frodi_training.log
+
+frodi_training.log
+logs/frodi_training.log
+
+logs/
+outputs/
+*.csv
+*.out
+*.err
+

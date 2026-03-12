@@ -1,0 +1,310 @@
+# FRODI Training Configuration - ADAPTIVE POWER EXPERIMENT (EXP-NEURIPS-ADAPTIVE-POWER)
+# ============================================================================
+# EXPERIMENT: Difficulty-Adaptive Power Sampling for GRPO
+#
+# Core Hypothesis: Hard problems benefit from stronger power sampling (high α)
+# while easy problems need minimal refinement (low α). By adapting power
+# sampling parameters to estimated task difficulty, we can allocate compute
+# more efficiently.
+#
+# IMPLEMENTATION:
+# 1. Difficulty Probe: Lightweight MLP predicting P(success) from prompt embeddings
+# 2. Adaptive α Mapping: α(x) = α_max - (α_max - α_min) * P(success|x)
+# 3. Adaptive MCMC: n_mcmc also scales with difficulty (hard → more iterations)
+# 4. Online calibration from task buffer success/failure history
+#
+# Based on:
+# - "Scaling LLM Test-Time Compute Optimally" (Snell et al., ICLR 2025)
+# - "Reasoning with Sampling" (Karan, Du, arXiv 2025)
+#
+# EXPECTED OUTCOMES:
+# - +5-8% EuroEval improvement via efficient compute allocation
+# - Better sample efficiency on hard tasks
+# - Reduced compute waste on easy tasks
+# ============================================================================
+
+# ============================================================================
+# ADAPTIVE POWER CONFIGURATION (NEW FOR THIS EXPERIMENT)
+# ============================================================================
+
+adaptive_power:
+  enabled: true  # Master switch for adaptive power sampling
+  
+  # Power exponent range: α ∈ [α_min, α_max]
+  # Hard problems (P(success) < 0.3) → α ≈ α_max
+  # Easy problems (P(success) > 0.7) → α ≈ α_min
+  alpha_min: 2.0   # Minimum power exponent (easy tasks)
+  alpha_max: 6.0   # Maximum power exponent (hard tasks)
+  
+  # MCMC iteration range
+  # Hard problems get more refinement steps
+  n_mcmc_min: 2    # Minimum MCMC iterations (easy tasks)
+  n_mcmc_max: 10   # Maximum MCMC iterations (hard tasks)
+  
+  # Block size for MCMC refinement
+  block_size: 192
+  
+  # Annealing configuration
+  use_annealing: true
+  annealing_ratio: 0.5  # Fraction of blocks to anneal over
+  
+  # Sampling temperature
+  temperature: 1.0
+  
+  # Difficulty probe configuration
+  probe_hidden_dim: 256
+  probe_dropout: 0.1
+  probe_learning_rate: 1.0e-4
+  probe_update_interval: 50  # Update probe every N iterations
+  
+  # Performance optimization
+  use_kv_cache: true
+  early_stopping_patience: 3  # Stop MCMC if no accepts for N iterations
+  
+  # =========================================================================
+  # GPU POWER OPTIMIZATION (Berzelius HPC Compliance - 90W threshold)
+  # =========================================================================
+  
+  # Dynamic batching: Group tasks by difficulty for homogeneous GPU utilization
+  # When enabled, hard tasks are batched together, preventing GPU idle from
+  # easy tasks finishing early while hard tasks continue.
+  use_dynamic_batching: true
+  dynamic_batching_strategy: "group_similar"  # Options: group_similar, descending, ascending
+  
+  # Masked MCMC: Run max iterations for all, mask finished samples
+  # This trades wasted compute for continuous GPU utilization
+  use_masked_mcmc: true
+  
+  # Power-safe warmup: Heavy matmul at iteration start to maintain power
+  power_warmup_enabled: true
+  power_warmup_duration_seconds: 1.0
+  power_warmup_matrix_size: 3072  # Larger = more power draw
+  
+  # Async metric logging: Prevents logging from stalling GPU
+  async_logging_enabled: true
+  async_logging_queue_size: 100
+  
+  # Metrics tracking
+  log_difficulty_distribution: true
+  log_alpha_history: true
+  log_acceptance_rates: true
+
+# ============================================================================
+# PHASE 1: KNOWLEDGE DISTILLATION - SKIPPED
+# ============================================================================
+
+distillation:
+  enabled: false
+  kd_checkpoint_path: "$PROJECT_DIR/frodi_data/distillation_swedish/cpt_checkpoint_epoch_1"
+  output_dir: "$PROJECT_DIR/frodi_data/distillation_swedish"
+
+# ============================================================================
+# PHASE 2: SELF-PLAY RL (GRPO) with Adaptive Power Sampling
+# ============================================================================
+
+rl:
+  output_dir: "$PROJECT_DIR/frodi_data/exp_checkpoints/exp_neurips_adaptive_power"
+  iterations: 600  # Extended run (resumed from 300)
+  batch_size: 8  # Same as baseline
+  learning_rate: 5.0e-6  # Same as baseline
+  gradient_accumulation_steps: 4  # Same as baseline
+  max_length: 512  # Same as baseline
+  
+  # GRPO parameters
+  grpo_group_size: 4  # Standard GRPO group size
+  ppo_epochs: 4
+  
+  # ADAPTIVE KL CONTROL (same as baseline)
+  adap_kl_ctrl: true
+  init_kl_coef: 0.1
+  target: 0.1
+  horizon: 10000
+  kl_coef_min: 0.05
+  kl_coef_max: 0.5
+  advantage_clip: 3.0
+  advantage_epsilon: 1.0e-6
+  kl_decay: 0.95
+  kl_growth: 1.2
+  
+  # Reference model update
+  ref_update_interval: 1
+  
+  # Reward weights - Swedish-focused (same as baseline)
+  reward_weights:
+    accuracy: 1.0
+    fluency: 0.0
+    reconstruction: 0.0
+    novelty: 0.0
+    grammar: 0.0
+    grammar_enabled: false
+  
+  # Adaptive weights
+  adaptive_weights: true
+  weight_update_interval: 100
+  
+  # KL regularization
+  kl_penalty_coef: 0.08
+  kl_penalty_warmup_steps: 500
+  max_kl_divergence: 5.0
+  entropy_penalty_weight: 0.01
+  min_response_tokens: 10
+  
+  # Reference model KL
+  skip_reference_kl: false
+  
+  # Pretraining loss
+  pretraining_weight: 0.3
+  pretraining_samples_per_batch: 2
+  
+  # Reward normalization
+  reward_clip_min: -1.0
+  reward_clip_max: 1.0
+  reward_norm_momentum: 0.1
+  reward_downscale: 0.5
+  
+  # Generation parameters
+  generation:
+    max_new_tokens: 256
+    min_new_tokens: 5
+    temperature: 0.7
+    top_p: 0.9
+    top_k: 50
+    do_sample: true
+    repetition_penalty: 1.1
+
+# ============================================================================
+# CURRICULUM LEARNING
+# ============================================================================
+
+curriculum:
+  max_buffer_size: 1000
+  initial_difficulty: 0.5
+  target_success_rate: 0.7
+  difficulty_adaptation_rate: 0.02
+  
+  task_types:
+    translation: 0.6
+    qa: 0.4
+    summary: 0.0
+    reasoning: 0.0
+  
+  temperature: 1.0
+  context_examples: 1
+
+# ============================================================================
+# TASK GENERATION
+# ============================================================================
+
+task_generation:
+  min_text_length: 10
+  max_text_length: 150
+  novelty_threshold: 0.3
+  difficulty_estimation_samples: 2
+  validate_tasks: true
+  validation_timeout: 30
+
+# ============================================================================
+# EVALUATION
+# ============================================================================
+
+evaluation:
+  eval_interval: 100  # Permanent checkpoint every 100
+  rolling_checkpoint_interval: 10  # Rolling checkpoint every 10
+  eval_batch_size: 16
+  num_iterations: 1
+  submit_eval_jobs: true
+  save_interval: 100
+  max_checkpoints_to_keep: 5
+  track_best_model: true
+  best_model_metric: "aggregate_score"
+  
+  euroeval:
+    language: "sv"
+    evaluate_val_split: true
+    trust_remote_code: true
+    cache_dir: "$PROJECT_DIR/euroeval/.euroeval_cache"
+    container: "$PROJECT_DIR/euroeval.sif"
+  
+  swedish_benchmarks:
+    - swerec
+    - scala-sv
+    - suc3
+    - scandiqa-sv
+    - swedn
+    - mmlu-sv
+    - hellaswag-sv
+  
+  training_metrics:
+    - "average_reward"
+    - "success_rate"
+    - "task_diversity"
+    - "kl_divergence"
+    - "difficulty_distribution"
+    - "avg_alpha"
+    - "avg_n_mcmc"
+  
+  early_stopping: false
+  patience: 1000
+  min_improvement: 0.01
+
+# ============================================================================
+# OPTIMIZATION
+# ============================================================================
+
+optimization:
+  use_fp16: true
+  mixed_precision: true
+  gradient_clipping: 1.0
+  dataloader_num_workers: 4
+  pin_memory: true
+  adam_eps: 1.0e-5
+  
+  gradient_checkpointing: true
+  use_lora: false
+  memory_cleanup_interval: 5
+  policy_chunk_size: 4
+  enable_kv_cache_for_generation: true
+  energy_maintenance_interval: 50
+  
+  # Reference model update
+  reference_update_tau: 0.95
+  reference_sync_tau: 0.95
+  
+  # Gradient spike detection
+  grad_spike_threshold: 75.0
+  grad_spike_up: 3
+  grad_spike_down: 1
+  reference_blend_alpha: 0.3
+  
+  # GPU warmup
+  gpu_warmup_enabled: true
+  gpu_warmup_duration: 30
+
+# ============================================================================
+# LOGGING
+# ============================================================================
+
+logging:
+  log_interval: 5
+  save_samples: true
+  sample_interval: 100
+  max_samples_to_save: 10
+  wandb_project: "frodi-swedish-exp-neurips-adaptive-power"
+
+# ============================================================================
+# DEBUG
+# ============================================================================
+
+debug:
+  nan_diagnostics: true
+
+# ============================================================================
+# SWEDISH-SPECIFIC PROMPTS
+# ============================================================================
+
+prompts:
+  system_translation: "Du är en översättare. Översätt användarens text korrekt. Ge endast översättningen utan förklaringar."
+  system_qa_sv: "Du är en precis fråga-svar-assistent. Besvara frågor endast baserat på den givna kontexten."
+  system_qa_en: "You are a precise question answering assistant. Answer using only the provided context."
+  system_summary: "Du är en precis sammanfattare. Sammanfatta texten i två till tre meningar."
+

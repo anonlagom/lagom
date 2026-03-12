@@ -1,0 +1,15 @@
+{"task_type": "qa", "language": "de", "question": "Was ist die Hauptstadt von Deutschland?", "answer": "Berlin", "context": "Deutschland ist ein Land in Mitteleuropa mit 16 Bundesländern", "difficulty": 0.1}
+{"task_type": "qa", "language": "de", "question": "Welche Sprache spricht man in Deutschland?", "answer": "Deutsch", "context": "Deutsch ist eine germanische Sprache", "difficulty": 0.1}
+{"task_type": "reasoning", "language": "de", "premise": "Alle Vögel können fliegen. Ein Adler ist ein Vogel.", "conclusion": "Ein Adler kann fliegen.", "task": "deduction", "difficulty": 0.2}
+{"task_type": "translation", "source_lang": "en", "target_lang": "de", "source_text": "Hello, how are you today?", "target_text": "Hallo, wie geht es dir heute?", "difficulty": 0.3}
+{"task_type": "translation", "source_lang": "de", "target_lang": "en", "source_text": "Das Wetter ist heute sehr schön.", "target_text": "The weather is very nice today.", "difficulty": 0.3}
+{"task_type": "qa", "language": "de", "question": "Wie viele Bundesländer hat Deutschland?", "answer": "16", "context": "Deutschland besteht aus 16 Bundesländern", "difficulty": 0.3}
+{"task_type": "reasoning", "language": "de", "premise": "Wenn es regnet, dann wird die Straße nass. Es regnet.", "conclusion": "Die Straße wird nass.", "task": "modus_ponens", "difficulty": 0.3}
+{"task_type": "translation", "source_lang": "de", "target_lang": "en", "source_text": "Ich gehe jeden Tag zur Schule.", "target_text": "I go to school every day.", "difficulty": 0.2}
+{"task_type": "qa", "language": "de", "question": "Was bedeutet 'Guten Morgen' auf Englisch?", "answer": "Good morning", "context": "Deutsche Grußformeln und ihre englischen Übersetzungen", "difficulty": 0.2}
+{"task_type": "reasoning", "language": "de", "premise": "Alle Säugetiere sind warmblütig. Hunde sind Säugetiere.", "conclusion": "Hunde sind warmblütig.", "task": "deduction", "difficulty": 0.2}
+{"task_type": "translation", "source_lang": "en", "target_lang": "de", "source_text": "I love reading books in the evening.", "target_text": "Ich liebe es, abends Bücher zu lesen.", "difficulty": 0.4}
+{"task_type": "qa", "language": "de", "question": "Welcher Fluss fließt durch Berlin?", "answer": "Die Spree", "context": "Berlin liegt an mehreren Flüssen und Gewässern", "difficulty": 0.4}
+{"task_type": "reasoning", "language": "de", "premise": "Entweder scheint die Sonne oder es regnet. Die Sonne scheint nicht.", "conclusion": "Es regnet.", "task": "disjunctive_syllogism", "difficulty": 0.5}
+{"task_type": "translation", "source_lang": "de", "target_lang": "en", "source_text": "Die deutsche Sprache hat vier Fälle: Nominativ, Akkusativ, Dativ und Genitiv.", "target_text": "The German language has four cases: nominative, accusative, dative, and genitive.", "difficulty": 0.6}
+{"task_type": "qa", "language": "de", "question": "Wer schrieb 'Die Leiden des jungen Werthers'?", "answer": "Johann Wolfgang von Goethe", "context": "Wichtige Werke der deutschen Literatur", "difficulty": 0.5} 

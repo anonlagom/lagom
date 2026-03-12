@@ -1,0 +1,39 @@
+# FRÓÐI Default Configuration - SWEDISH SELF-PLAY GRPO
+# Separate config for the generic self-play GRPO baseline
+# Identical to default_config_swedish.yaml (shared data paths)
+project_name: "frodi-swedish-self-play-rl"
+base_dir: "$HOME/lagom"
+seed: 42
+
+# Language configuration
+languages:
+  source: "sv"  # Swedish
+  target: "en"  # English (for translation tasks)
+
+data:
+  source_lang: "sv"  # Swedish
+  target_lang: "en"  # English (for translation tasks)
+
+  # Seed tasks for training
+  seed_tasks_path: "$PROJECT_DIR/frodi_data/seed_tasks.jsonl"
+
+  # Monolingual corpora
+  source_corpus: "$PROJECT_DIR/frodi_data/swedish_monolingual.txt"
+  target_corpus: "$PROJECT_DIR/frodi_data/english_monolingual.txt"
+
+  # Parallel translation data
+  parallel_data: "$PROJECT_DIR/frodi_data/parallel_translation_sv_en.jsonl"
+
+  # QA data
+  qa_data: "$PROJECT_DIR/frodi_data/qa_data_swedish.jsonl"
+
+  # Processed data output directory
+  local_data_dir: "$PROJECT_DIR/frodi_data"
+
+  # HuggingFace cache directory for raw downloads
+  hf_cache_dir: "$PROJECT_DIR/.huggingface_cache"
+
+# Logging
+logging:
+  level: "INFO"
+  log_file: "logs/frodi_swedish_selfplay_training.log"

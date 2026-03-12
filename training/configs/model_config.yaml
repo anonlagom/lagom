@@ -1,0 +1,22 @@
+# Hugging Face model identifiers - MEMORY OPTIMIZED
+student: "Qwen/Qwen2.5-1.5B-Instruct"
+teacher: "Qwen/Qwen2.5-32B-Instruct"
+#teacher: "mistralai/Mistral-Small-3.1-24B-Instruct-2503"
+reference: "Qwen/Qwen2.5-1.5B-Instruct"
+# back_translation: "facebook/nllb-200-distilled-600M"  # Keep disabled for now
+
+# LoRA configuration for student model
+lora:
+  r: 8
+  lora_alpha: 32
+  lora_dropout: 0.1
+  target_modules:
+    - "q_proj"
+    - "k_proj" 
+    - "v_proj"
+    - "o_proj"
+
+# Teacher model quantization for memory efficiency (one of these should be true for large models on 1 GPU)
+teacher_quantization:
+  load_in_8bit: false
+  load_in_4bit: true

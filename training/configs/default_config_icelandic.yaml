@@ -1,0 +1,38 @@
+# FRÓÐI Default Configuration - ICELANDIC ADAPTATION
+project_name: "frodi-icelandic-self-play-rl"
+base_dir: "$HOME/lagom"
+seed: 42
+
+# Language configuration
+languages:
+  source: "is"  # Icelandic
+  target: "en"  # English (for translation tasks)
+
+data:
+  source_lang: "is"  # Icelandic
+  target_lang: "en"  # English (for translation tasks)
+
+  # Seed tasks for training
+  seed_tasks_path: "$PROJECT_DIR/frodi_data_icelandic/seed_tasks.jsonl"
+
+  # Monolingual corpora
+  source_corpus: "$PROJECT_DIR/frodi_data_icelandic/icelandic_monolingual.txt"
+  target_corpus: "$PROJECT_DIR/frodi_data_icelandic/english_monolingual.txt"
+
+  # Parallel translation data
+  parallel_data: "$PROJECT_DIR/frodi_data_icelandic/parallel_translation_is_en.jsonl"
+
+  # QA data
+  qa_data: "$PROJECT_DIR/frodi_data_icelandic/qa_data_icelandic.jsonl"
+
+  # Processed data output directory
+  local_data_dir: "$PROJECT_DIR/frodi_data_icelandic"
+
+  # HuggingFace cache directory for raw downloads
+  hf_cache_dir: "$PROJECT_DIR/.huggingface_cache"
+
+# Logging
+logging:
+  level: "INFO"
+  log_file: "logs/frodi_icelandic_training.log"
+

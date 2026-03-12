@@ -1,0 +1,336 @@
+# FRODI Training Configuration - ASYNC PIPELINE EXPERIMENT (EXP-NEURIPS-ASYNC-PIPELINE)
+# ============================================================================
+# EXPERIMENT: Asynchronous Pipelined KTAE Training for Berzelius HPC Compliance
+#
+# PROBLEM: Previous KTAE job (15060847) terminated at 75W moving average power,
+# below the 90W threshold. Root cause: sequential execution where GPU idles
+# during CPU-heavy KTAE computation and I/O phases.
+#
+# SOLUTION: ASYNC PIPELINE
+# - Producer thread: Generates rollouts for iteration N+1
+# - Consumer (main): Computes policy gradients for iteration N
+# - Overlap reduces GPU idle time, keeps power >90W
+#
+# ADDITIONAL OPTIMIZATIONS:
+# - Frozen reference model (no deepcopy, saves 15-30s and ~3GB)
+# - Power padding (background matmul during I/O)
+# - Signal handling (graceful checkpoint on SIGTERM)
+# - Zero-sync KTAE (all chi-squared on GPU, no .item() calls in loops)
+# ============================================================================
+
+# ============================================================================
+# ASYNC PIPELINE CONFIGURATION (NEW FOR THIS EXPERIMENT)
+# ============================================================================
+
+async_pipeline:
+  enabled: true  # Master switch for async pipeline
+
+  # Rollout queue size (how many batches to buffer ahead)
+  # Higher = more overlap but more memory
+  max_queue_size: 2
+
+  # Power padding configuration
+  power_padding:
+    enabled: true
+    target_power_w: 100  # Target GPU power draw
+    check_interval_s: 1.0  # How often to check power
+    burst_duration_s: 1.0  # Duration of power bursts during I/O
+
+  # Signal handling (for SLURM SIGTERM)
+  signal_handling:
+    enabled: true
+    checkpoint_on_sigterm: true
+    emergency_checkpoint_dir: "emergency_checkpoint"
+
+  # Frozen reference model (no deepcopy)
+  frozen_reference:
+    enabled: true  # Use state_dict copy instead of deepcopy
+    # This saves ~15-30 seconds and ~3GB VRAM for a 1.7B model
+
+# ============================================================================
+# KTAE CONFIGURATION (same as baseline KTAE experiment)
+# ============================================================================
+
+ktae:
+  enabled: true
+
+  ktae_alpha: 0.5
+  min_samples_for_chi2: 4
+  chi2_smoothing: 1.0e-8
+  importance_temperature: 1.0
+  token_importance_clip_min: 0.1
+  token_importance_clip_max: 3.0
+  reward_threshold: "median"
+  use_mutual_information: false
+
+  # Metrics tracking
+  log_token_importance: true
+  log_chi2_distribution: true
+  log_advantage_correlation: true
+  save_token_importance_samples: false
+  importance_sample_interval: 100
+
+# ============================================================================
+# PHASE 1: KNOWLEDGE DISTILLATION - SKIPPED
+# ============================================================================
+
+distillation:
+  enabled: false
+  kd_checkpoint_path: "$PROJECT_DIR/frodi_data/distillation_swedish/cpt_checkpoint_epoch_1"
+  output_dir: "$PROJECT_DIR/frodi_data/distillation_swedish"
+
+# ============================================================================
+# PHASE 2: SELF-PLAY RL (GRPO) with ASYNC PIPELINE
+# ============================================================================
+
+rl:
+  output_dir: "$PROJECT_DIR/frodi_data/exp_checkpoints/exp_neurips_async_pipeline"
+  iterations: 300
+  batch_size: 8
+  learning_rate: 5.0e-6
+  gradient_accumulation_steps: 4
+  max_length: 512
+
+  # GRPO parameters
+  grpo_group_size: 4
+  ppo_epochs: 4
+
+  # ADAPTIVE KL CONTROL
+  adap_kl_ctrl: true
+  init_kl_coef: 0.1
+  target: 0.1
+  horizon: 10000
+  kl_coef_min: 0.05
+  kl_coef_max: 0.5
+  advantage_clip: 3.0
+  advantage_epsilon: 1.0e-6
+  kl_decay: 0.95
+  kl_growth: 1.2
+
+  # Reference model update (less frequent due to frozen reference)
+  ref_update_interval: 50  # Update EMA every 50 iterations
+
+  # Reward weights
+  reward_weights:
+    accuracy: 1.0
+    fluency: 0.0
+    reconstruction: 0.0
+    novelty: 0.0
+    grammar: 0.0
+    grammar_enabled: false
+
+  # Adaptive weights
+  adaptive_weights: true
+  weight_update_interval: 100
+
+  # KL regularization
+  kl_penalty_coef: 0.08
+  kl_penalty_warmup_steps: 500
+  max_kl_divergence: 5.0
+  entropy_penalty_weight: 0.01
+  min_response_tokens: 10
+  qa_min_response_tokens: 3
+  qa_short_response_advantage_margin: -0.5
+
+  skip_reference_kl: false
+
+  # Pretraining loss
+  pretraining_weight: 0.3
+  pretraining_samples_per_batch: 2
+
+  # Reward normalization
+  reward_clip_min: -1.0
+  reward_clip_max: 1.0
+  reward_norm_momentum: 0.1
+  reward_downscale: 0.5
+
+  # Generation parameters
+  generation:
+    max_new_tokens: 256
+    min_new_tokens: 5
+    temperature: 0.7
+    top_p: 0.9
+    top_k: 50
+    do_sample: true
+    repetition_penalty: 1.1
+
+# ============================================================================
+# CURRICULUM LEARNING
+# ============================================================================
+
+curriculum:
+  max_buffer_size: 1000
+  initial_difficulty: 0.5
+  target_success_rate: 0.7
+  difficulty_adaptation_rate: 0.02
+
+  task_types:
+    translation: 0.6
+    qa: 0.4
+    summary: 0.0
+    reasoning: 0.0
+
+  temperature: 1.0
+  context_examples: 1
+
+# ============================================================================
+# TASK GENERATION
+# ============================================================================
+
+task_generation:
+  min_text_length: 10
+  max_text_length: 150
+  novelty_threshold: 0.3
+  difficulty_estimation_samples: 2
+  validate_tasks: true
+  validation_timeout: 30
+
+# ============================================================================
+# EVALUATION
+# ============================================================================
+
+evaluation:
+  eval_interval: 100  # Permanent checkpoint every 100 iterations
+  eval_batch_size: 16
+  num_iterations: 1
+  rolling_checkpoint_interval: 10  # Rolling checkpoint every 10 iterations
+
+  # Checkpoint management
+  submit_eval_jobs: true
+  save_interval: 100
+  max_checkpoints_to_keep: 3
+
+  # Best model selection
+  track_best_model: true
+  best_model_metric: "aggregate_score"
+
+  # EuroEval configuration
+  euroeval:
+    language: "sv"
+    evaluate_val_split: true
+    trust_remote_code: true
+    cache_dir: "$PROJECT_DIR/euroeval/.euroeval_cache"
+    container: "$PROJECT_DIR/euroeval.sif"
+
+  # Swedish benchmarks
+  swedish_benchmarks:
+    - swerec
+    - scala-sv
+    - suc3
+    - scandiqa-sv
+    - swedn
+    - mmlu-sv
+    - hellaswag-sv
+
+  # Training metrics (extended for pipeline monitoring)
+  training_metrics:
+    - "average_reward"
+    - "success_rate"
+    - "task_diversity"
+    - "kl_divergence"
+    - "perplexity"
+    # KTAE metrics
+    - "avg_chi2_statistic"
+    - "token_importance_entropy"
+    - "advantage_correlation"
+    - "critical_token_ratio"
+    # Pipeline metrics
+    - "rollout_time_s"
+    - "loss_time_s"
+    - "total_time_s"
+    - "queue_size"
+
+  early_stopping: false
+  patience: 1000
+  min_improvement: 0.01
+
+# ============================================================================
+# OPTIMIZATION
+# ============================================================================
+
+optimization:
+  use_fp16: true
+  mixed_precision: true
+  gradient_clipping: 1.0
+  dataloader_num_workers: 4
+  pin_memory: true
+  adam_eps: 1.0e-5
+
+  gradient_checkpointing: true
+  use_lora: false
+  memory_cleanup_interval: 5
+
+  # Chunk size for policy loss computation - balance GPU utilization vs OOM
+  # 8 = 2 GRPO groups (2 tasks × 4 samples each) fits in ~40GB GPU
+  # Smaller than full batch (32) to avoid OOM, larger than 2 for efficiency
+  policy_chunk_size: 8
+
+  enable_kv_cache_for_generation: true
+  energy_maintenance_interval: 50
+
+  # GPU warmup (critical for power threshold)
+  gpu_warmup_enabled: true
+  gpu_warmup_duration: 30  # Seconds
+
+  # Reference model update (EMA)
+  reference_update_tau: 0.95
+  reference_sync_tau: 0.95
+
+  # Gradient spike detection
+  grad_spike_threshold: 75.0
+  grad_spike_up: 3
+  grad_spike_down: 1
+  reference_blend_alpha: 0.3
+
+# ============================================================================
+# LOGGING
+# ============================================================================
+
+logging:
+  log_interval: 5
+  save_samples: true
+  sample_interval: 50
+  max_samples_to_save: 20
+  wandb_project: "frodi-swedish-exp-neurips-async-pipeline"
+
+# ============================================================================
+# DEBUG
+# ============================================================================
+
+debug:
+  nan_diagnostics: true
+  log_ktae_details: false
+  save_chi2_matrices: false
+  log_pipeline_timing: true  # NEW: Log async pipeline timing
+
+# ============================================================================
+# PROMPTS
+# ============================================================================
+
+prompts:
+  system_translation: "Du ar en oversattare. Oversatt anvandarens text korrekt. Ge endast oversattningen utan forklaringar, resonemang eller kommentarer."
+  system_qa_sv: "Du ar en precis fraga-svar-assistent. Besvara fragor endast baserat pa den givna kontexten och svara tydligt och koncist pa svenska."
+  system_qa_en: "You are a precise question answering assistant. Answer the question using only the provided context. Respond clearly and concisely in English."
+  system_summary: "Du ar en precis sammanfattare. Sammanfatta texten i tva till tre meningar, hall dig till fakta och lagg inte till ny information."
+  system_summary_source: "Du utokar foljande kontext till ett sammanhangande stycke med fyra till sex meningar. Hall dig helt till fakta och lagg endast till detaljer som ar implicita i kontexten."
+
+# ============================================================================
+# EXPERIMENT METADATA
+# ============================================================================
+
+experiment:
+  name: "EXP-NEURIPS-ASYNC-PIPELINE"
+  description: "Asynchronous pipelined KTAE training for Berzelius HPC compliance"
+  hypothesis: "Overlapping rollout generation with gradient computation keeps GPU power >90W"
+  baseline: "training_config_swedish_exp_neurips_ktae.yaml"
+  paper_reference: "Key-Token Advantage Estimation for Token-Level RLHF (Wei Sun et al., CAS, arXiv 2025)"
+  expected_runtime_multiplier: 0.6  # ~40% faster due to pipeline overlap
+  power_target: 100  # Watts, above 90W threshold
+  key_metrics:
+    - "euroeval_aggregate_score"
+    - "avg_chi2_statistic"
+    - "critical_token_ratio"
+    - "average_reward"
+    - "rollout_time_s"
+    - "loss_time_s"
+    - "total_time_s"

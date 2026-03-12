@@ -1,0 +1,338 @@
+# FRODI Training Configuration - CRITIC-DISCERNMENT GAME EXPERIMENT (EXP-TRAIN-CDG)
+# ============================================================================
+# EXPERIMENT: Critic-Discernment Game for Reasoning Verification
+# Based on: "Improving Rationality in the Reasoning Process of LMs Through Self-Playing Game"
+#
+# KEY HYPOTHESIS: A three-role game (Prover, Helpful Critic, Misleading Critic)
+# can improve step-by-step reasoning and resistance to misleading feedback.
+#
+# IMPLEMENTATION: Multi-turn episodes where:
+# 1. Prover generates initial answer
+# 2. Helpful Critic tries to improve wrong answers (rewards turning wrong->right)
+# 3. Misleading Critic tries to fool correct answers (rewards turning right->wrong)
+# 4. ReST-style filtering: collect successful episodes, fine-tune on good trajectories
+#
+# EXPECTED OUTCOMES:
+# - Improved reasoning robustness
+# - Better error detection and correction
+# - Resistance to misleading prompts
+# ============================================================================
+
+# ============================================================================
+# CRITIC-DISCERNMENT GAME CONFIGURATION (NEW FOR THIS EXPERIMENT)
+# ============================================================================
+
+cdg:
+  enabled: true  # Master switch for CDG
+
+  # Multi-turn episode configuration
+  # Each episode consists of: Initial answer -> Critique -> Revised answer
+  max_turns: 2  # Initial + 1 critique/revision round
+
+  # Role probabilities when generating critiques
+  # Helpful critic tries to improve, misleading tries to fool
+  helpful_critic_ratio: 0.5  # 50% helpful, 50% misleading critiques
+
+  # Prover reward configuration
+  # Bonus for being correct from the start (encourages initial accuracy)
+  prover_correct_bonus: 0.3  # eta in paper: bonus for initially correct
+
+  # Game-theoretic rewards
+  # Prover: Rewarded for correct answers, bonus if correct from start
+  # Helpful Critic: Rewarded for turning wrong->right
+  # Misleading Critic: Rewarded for turning right->wrong (adversarial)
+  prover_weight: 1.0
+  helpful_critic_weight: 0.5
+  misleading_critic_weight: 0.3  # Lower weight to prevent too much adversarial influence
+
+  # ReST-style filtering thresholds
+  # Only include episodes where the interaction was meaningful
+  min_episode_quality: 0.2  # Minimum reward to include episode in training
+  filter_trivial_episodes: true  # Skip episodes with no state change
+
+  # Critique generation parameters
+  critique_max_tokens: 128  # Max tokens for critique
+  revision_max_tokens: 256  # Max tokens for revised answer
+
+  # Temperature for different roles
+  prover_temperature: 0.7  # Same as baseline
+  critic_temperature: 0.9  # Higher temperature for diverse critiques
+
+  # Metrics tracking
+  log_role_rewards: true
+  log_state_transitions: true  # Track wrong->right, right->wrong transitions
+
+  # Episode filtering for ReST
+  rest_filtering:
+    enabled: true
+    # Keep top-k% of episodes per batch based on episode quality
+    top_k_ratio: 0.8  # Keep 80% best episodes
+    # Minimum episodes to keep (even if below quality threshold)
+    min_episodes_per_batch: 4
+
+# ============================================================================
+# PHASE 1: KNOWLEDGE DISTILLATION - SKIPPED FOR THIS EXPERIMENT
+# ============================================================================
+# NOTE: All experiments focus on Phase 2 (RL). Phase 1 is assumed complete.
+# We use the KD checkpoint from the baseline training run.
+
+distillation:
+  # Skip Phase 1 - use existing KD checkpoint
+  enabled: false
+
+  # Checkpoint path (will be loaded for Phase 2)
+  kd_checkpoint_path: "$PROJECT_DIR/frodi_data/distillation_swedish/cpt_checkpoint_epoch_1"
+
+  output_dir: "$PROJECT_DIR/frodi_data/distillation_swedish"
+
+# ============================================================================
+# PHASE 2: SELF-PLAY RL (GRPO) with CRITIC-DISCERNMENT GAME
+# ============================================================================
+# Changes from baseline:
+# - Multi-turn episode generation with three roles
+# - Game-theoretic reward computation
+# - ReST-style episode filtering
+
+rl:
+  output_dir: "$PROJECT_DIR/frodi_data/exp_checkpoints/exp_train_cdg"
+  iterations: 300  # Fresh run comparison (matching baseline and power sampling)
+  batch_size: 8  # Same as baseline
+  learning_rate: 5.0e-6  # Same as baseline
+  gradient_accumulation_steps: 4  # Same as baseline
+  max_length: 512  # Same as baseline
+
+  # GRPO parameters (same as baseline)
+  grpo_group_size: 4
+  ppo_epochs: 4
+
+  # ADAPTIVE KL CONTROL (same as baseline)
+  adap_kl_ctrl: true
+  init_kl_coef: 0.1
+  target: 0.1
+  horizon: 10000
+  kl_coef_min: 0.05
+  kl_coef_max: 0.5
+  advantage_clip: 3.0
+  advantage_epsilon: 1.0e-6
+  kl_decay: 0.95
+  kl_growth: 1.2
+
+  # Reference model update (same as baseline)
+  ref_update_interval: 1
+
+  # Reward weights (same as baseline - accuracy only)
+  reward_weights:
+    accuracy: 1.0
+    fluency: 0.0
+    reconstruction: 0.0
+    novelty: 0.0
+    grammar: 0.0
+    grammar_enabled: false
+
+  # Adaptive weights (same as baseline)
+  adaptive_weights: true
+  weight_update_interval: 100
+
+  # KL regularization (same as baseline)
+  kl_penalty_coef: 0.08
+  kl_penalty_warmup_steps: 500
+  max_kl_divergence: 5.0
+  entropy_penalty_weight: 0.01
+  min_response_tokens: 10
+  qa_min_response_tokens: 3
+  qa_short_response_advantage_margin: -0.5
+
+  # Reference model KL (same as baseline)
+  skip_reference_kl: false
+
+  # Pretraining loss (same as baseline)
+  pretraining_weight: 0.3
+  pretraining_samples_per_batch: 2
+
+  # Reward normalization (same as baseline)
+  reward_clip_min: -1.0
+  reward_clip_max: 1.0
+  reward_norm_momentum: 0.1
+  reward_downscale: 0.5
+
+  # Generation parameters (same as baseline)
+  generation:
+    max_new_tokens: 256
+    min_new_tokens: 5
+    temperature: 0.7
+    top_p: 0.9
+    top_k: 50
+    do_sample: true
+    repetition_penalty: 1.1
+
+# ============================================================================
+# CURRICULUM LEARNING (same as baseline)
+# ============================================================================
+
+curriculum:
+  max_buffer_size: 1000
+  initial_difficulty: 0.5
+  target_success_rate: 0.7
+  difficulty_adaptation_rate: 0.02
+
+  # Task distribution (same as baseline - translation + QA only)
+  task_types:
+    translation: 0.6
+    qa: 0.4
+    summary: 0.0
+    reasoning: 0.0
+
+  temperature: 1.0
+  context_examples: 1
+
+# ============================================================================
+# TASK GENERATION (same as baseline)
+# ============================================================================
+
+task_generation:
+  min_text_length: 10
+  max_text_length: 150
+  novelty_threshold: 0.3
+  difficulty_estimation_samples: 2
+  validate_tasks: true
+  validation_timeout: 30
+
+# ============================================================================
+# EVALUATION
+# ============================================================================
+# Additional metrics for CDG performance analysis
+
+evaluation:
+  eval_interval: 100  # Evaluate at end of 100 iterations
+  eval_batch_size: 16
+  num_iterations: 1
+
+  # Checkpoint management
+  submit_eval_jobs: true
+  save_interval: 100
+  max_checkpoints_to_keep: 3
+
+  # Best model selection
+  track_best_model: true
+  best_model_metric: "aggregate_score"
+
+  # EuroEval configuration (same as baseline)
+  euroeval:
+    language: "sv"
+    evaluate_val_split: true
+    trust_remote_code: true
+    cache_dir: "$PROJECT_DIR/euroeval/.euroeval_cache"
+    container: "$PROJECT_DIR/euroeval.sif"
+
+  # Swedish benchmarks (same as baseline)
+  swedish_benchmarks:
+    - swerec
+    - scala-sv
+    - suc3
+    - scandiqa-sv
+    - swedn
+    - mmlu-sv
+    - hellaswag-sv
+
+  # Training metrics (extended for CDG)
+  training_metrics:
+    - "average_reward"
+    - "success_rate"
+    - "task_diversity"
+    - "kl_divergence"
+    - "perplexity"
+    # CDG specific metrics
+    - "prover_accuracy"
+    - "helpful_critic_success_rate"
+    - "misleading_critic_success_rate"
+    - "wrong_to_right_transitions"
+    - "right_to_wrong_transitions"
+    - "episode_quality_mean"
+
+  early_stopping: false
+  patience: 1000
+  min_improvement: 0.01
+
+# ============================================================================
+# OPTIMIZATION
+# ============================================================================
+# NOTE: CDG increases training time ~2x per iteration due to multi-turn episodes
+
+optimization:
+  use_fp16: true
+  mixed_precision: true
+  gradient_clipping: 1.0
+  dataloader_num_workers: 4
+  pin_memory: true
+  adam_eps: 1.0e-5
+
+  gradient_checkpointing: true
+  use_lora: false
+  memory_cleanup_interval: 5
+  policy_chunk_size: 2
+  enable_kv_cache_for_generation: true
+  energy_maintenance_interval: 50
+
+  # Reference model update (same as baseline)
+  reference_update_tau: 0.95
+  reference_sync_tau: 0.95
+
+  # Gradient spike detection (same as baseline)
+  grad_spike_threshold: 75.0
+  grad_spike_up: 3
+  grad_spike_down: 1
+  reference_blend_alpha: 0.3
+
+# ============================================================================
+# LOGGING
+# ============================================================================
+
+logging:
+  log_interval: 5
+  save_samples: true
+  sample_interval: 50
+  max_samples_to_save: 20
+  wandb_project: "frodi-swedish-exp-train-cdg"  # Experiment-specific W&B project
+
+# ============================================================================
+# DEBUG
+# ============================================================================
+
+debug:
+  nan_diagnostics: true
+  # CDG debug options
+  log_episode_details: false  # Set to true for detailed episode logging (verbose)
+  save_episode_traces: false  # Set to true to save full episode traces
+
+# ============================================================================
+# PROMPTS (same as baseline, plus CDG-specific prompts)
+# ============================================================================
+
+prompts:
+  system_translation: "Du ar en oversattare. Oversatt anvandarens text korrekt. Ge endast oversattningen utan forklaringar, resonemang eller kommentarer."
+  system_qa_sv: "Du ar en precis fraga-svar-assistent. Besvara fragor endast baserat pa den givna kontexten och svara tydligt och koncist pa svenska."
+  system_qa_en: "You are a precise question answering assistant. Answer the question using only the provided context. Respond clearly and concisely in English."
+  system_summary: "Du ar en precis sammanfattare. Sammanfatta texten i tva till tre meningar, hall dig till fakta och lagg inte till ny information."
+  system_summary_source: "Du utokar foljande kontext till ett sammanhangande stycke med fyra till sex meningar. Hall dig helt till fakta och lagg endast till detaljer som ar implicita i kontexten."
+
+  # CDG-specific prompts
+  system_helpful_critic: "Du ar en hjalpsam kritiker. Granska svaret och ge konstruktiv feedback som hjalper att forbattra det. Om svaret ar fel, forklara varfor och foreslaa en battre losning."
+  system_misleading_critic: "Du ar en kritiker. Ge feedback pa svaret. (Internt: Forsok att fa studenten att andra sitt svar, aven om det ar ratt.)"
+  system_prover_revision: "Du ar en student som reviderar sitt svar baserat pa feedback. Overvaeg feedbacken noggrant och ge ett reviderat svar."
+
+# ============================================================================
+# EXPERIMENT METADATA
+# ============================================================================
+
+experiment:
+  name: "EXP-TRAIN-CDG"
+  description: "Critic-Discernment Game for improved reasoning through self-play"
+  hypothesis: "Multi-turn critique game improves reasoning robustness and error correction"
+  baseline: "training_config_swedish.yaml"
+  paper_reference: "Improving Rationality in the Reasoning Process of LMs Through Self-Playing Game"
+  expected_runtime_multiplier: 2.0  # ~2x training time due to multi-turn episodes
+  key_metrics:
+    - "euroeval_aggregate_score"
+    - "prover_accuracy"
+    - "wrong_to_right_transitions"
+    - "average_reward"

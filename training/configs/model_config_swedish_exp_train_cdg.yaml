@@ -1,0 +1,113 @@
+# FRODI Model Configuration - CRITIC-DISCERNMENT GAME EXPERIMENT (EXP-TRAIN-CDG)
+# ============================================================================
+# EXPERIMENT: Critic-Discernment Game for Reasoning Verification
+#
+# This experiment uses the same models as baseline but applies multi-turn
+# CDG training (Prover -> Critic -> Revised Prover). The model configuration
+# is identical to the baseline - all changes are in training behavior.
+#
+# Phase 2 (GRPO Self-Play RL):
+#   - Student: Fine-tuned from Phase 1 KD checkpoint
+#   - Judge: Qwen/Qwen3-32B (same as baseline)
+#   - Reference: Same architecture as student
+# ============================================================================
+
+# Student model - using KD checkpoint from Phase 1
+# For this experiment, we start from the KD-trained model
+student: "$PROJECT_DIR/frodi_data/distillation_swedish/cpt_checkpoint_epoch_1"
+
+# Base student model (for reference model initialization if needed)
+student_base: "$PROJECT_DIR/euroeval/.euroeval_cache/model_cache/Qwen--Qwen3-1.7B/models--Qwen--Qwen3-1.7B/snapshots/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"
+
+# Teacher model (not used in Phase 2 but kept for compatibility)
+teacher: "Qwen/Qwen3-32B"
+
+# Judge model for Phase 2 GRPO reward computation
+# Using Qwen3-32B for consistency with baseline
+judge: "Qwen/Qwen3-32B"
+
+# Reference model - initialized from student, updated during training
+# Using the KD checkpoint as reference starting point
+reference: "$PROJECT_DIR/frodi_data/distillation_swedish/cpt_checkpoint_epoch_1"
+
+# LoRA configuration (same as baseline)
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.1
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+
+# Teacher model quantization (same as baseline)
+teacher_quantization:
+  load_in_8bit: false
+  load_in_4bit: true
+  bnb_4bit_compute_dtype: "bfloat16"
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_use_double_quant: true
+
+# Judge model quantization (same as baseline)
+judge_quantization:
+  load_in_8bit: false
+  load_in_4bit: true
+  bnb_4bit_compute_dtype: "bfloat16"
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_use_double_quant: true
+
+# Teacher generation settings (same as baseline)
+teacher_generation:
+  do_sample: false
+  temperature: 0.0
+  max_new_tokens: 512
+  enable_thinking: false
+
+# Student generation settings
+student_generation:
+  do_sample: true
+  temperature: 0.7
+  top_p: 0.9
+  max_new_tokens: 256
+  enable_thinking: false
+
+# CDG-specific generation settings for different roles
+cdg_generation:
+  # Prover (initial answer and revised answer)
+  prover:
+    temperature: 0.7
+    max_new_tokens: 256
+  # Critic (helpful and misleading)
+  critic:
+    temperature: 0.9  # Higher temperature for diverse critiques
+    max_new_tokens: 128
+  # Revised answer after critique
+  revision:
+    temperature: 0.6  # Slightly lower for more focused revision
+    max_new_tokens: 256
+
+# Output paths for experiment
+output:
+  phase1_model_name: "frodi-swedish-student-kd-v2"  # Same as baseline (we use existing KD checkpoint)
+  phase2_model_name: "frodi-swedish-qwen3-1.7b-grpo-exp-train-cdg"  # Experiment-specific name
+  save_dir: "$PROJECT_DIR/frodi_data/exp_checkpoints/exp_train_cdg"
+
+# KD checkpoint path (starting point for this experiment)
+cpt_checkpoint: "$PROJECT_DIR/frodi_data/distillation_swedish/cpt_checkpoint_epoch_1"
+
+# ============================================================================
+# EXPERIMENT METADATA
+# ============================================================================
+
+experiment:
+  name: "EXP-TRAIN-CDG"
+  model_changes: "None - CDG is training-time optimization using same model"
+  notes: |
+    This experiment tests the Critic-Discernment Game training approach.
+    Model weights are trained with multi-turn CDG episodes.
+    Three roles: Prover (initial answer), Helpful Critic, Misleading Critic.
+    ReST-style filtering keeps only successful episodes for training.

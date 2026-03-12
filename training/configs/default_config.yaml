@@ -1,0 +1,21 @@
+project_name: "frodi-self-play-rl"
+base_dir: "$HOME/lagom"
+seed: 42
+
+data:
+  source_lang: "de" # German
+  target_lang: "en" # English (for translation tasks)
+  seed_tasks_path: "$PROJECT_DIR/frodi_data/seed_tasks.jsonl"
+  # Real dataset files (will be downloaded automatically)
+  source_corpus: "$PROJECT_DIR/frodi_data/german_monolingual.txt"  # Real German data from OSCAR
+  target_corpus: "$PROJECT_DIR/frodi_data/english_monolingual.txt"  # Real English data from FineWeb
+  
+  # Processed data output directory
+  local_data_dir: "$PROJECT_DIR/frodi_data"
+  # HuggingFace cache directory for raw downloads
+  hf_cache_dir: "$PROJECT_DIR/.huggingface_cache"
+
+# Logging
+logging:
+  level: "INFO"
+  log_file: "logs/frodi_training.log"

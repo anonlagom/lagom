@@ -1,0 +1,77 @@
+# Default FRÓÐI training configuration
+
+seed: 42
+
+rl:
+  batch_size: 8
+  grpo_group_size: 4
+  gradient_accumulation_steps: 4
+  learning_rate: 1.0e-5
+  kl_penalty_coef: 0.05
+  kl_max: 5.0
+  max_length: 512
+  min_response_tokens: 6
+  generation:
+    temperature: 0.8
+    top_p: 0.9
+    max_new_tokens: 256
+    min_new_tokens: 6
+  reward_clip: [-1.0, 1.0]
+  reward_normalization: "zscore"
+  max_kl_divergence: 10.0
+  pretraining_weight: 0.1
+  pretraining_samples_per_batch: 4
+
+reward:
+  weights:
+    translation:
+      accuracy: 0.45
+      adequacy: 0.35
+      fluency: 0.1
+      format: 0.05
+      length_penalty: 0.02
+      safety: 0.03
+    qa_de:
+      accuracy: 0.5
+      adequacy: 0.2
+      fluency: 0.15
+      format: 0.05
+      length_penalty: 0.05
+      safety: 0.05
+  format_penalty: 1.0
+  refusal_penalty: 0.7
+  echo_penalty: 1.0
+  repetition_penalty: 0.4
+  length_penalty_weight: 0.2
+  repetition_window: 4
+  max_repetition_fraction: 0.25
+
+curriculum:
+  max_buffer_size: 2000
+  target_success_rate: 0.75
+  task_types:
+    translation: 0.6
+    qa_de: 0.4
+
+optimization:
+  gradient_clipping: 1.0
+  mixed_precision: true
+  gradient_checkpointing: true
+  policy_chunk_size: 4
+  reference_update_tau: 0.97
+  fp32_fallback: true
+  enable_kv_cache_for_generation: false
+  nan_sentry: true
+  anomaly_detection: false
+  memory_cleanup_interval: 25
+
+evaluation:
+  eval_interval: 100
+  save_interval: 500
+
+logging:
+  reward_histogram_interval: 50
+  telemetry_interval: 25
+
+# End of default configuration
+

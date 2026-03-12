@@ -1,0 +1,348 @@
+# FRODI Training Configuration - POWER SAMPLING EXPERIMENT (EXP-INFER-POWER)
+# ============================================================================
+# EXPERIMENT: Inference-Time Power Sampling Optimization
+# Based on: "Power Sampling: Training-Free Language Model Reasoning via Power Distribution"
+#           arXiv:2510.14901v1
+#
+# KEY HYPOTHESIS: Sampling from power distribution p^alpha (alpha > 1) can improve
+# reasoning quality by sharpening probability mass on high-quality outputs.
+#
+# IMPLEMENTATION: MCMC (Metropolis-Hastings) refinement of generated sequences
+# using block-wise resampling with annealed power exponent.
+#
+# EXPECTED OUTCOMES:
+# - Improved accuracy on reasoning/translation tasks during rollout generation
+# - Better sample quality without modifying the underlying model
+# - ~10x inference cost (MCMC iterations) but zero additional training cost
+# ============================================================================
+
+# ============================================================================
+# POWER SAMPLING CONFIGURATION (NEW FOR THIS EXPERIMENT)
+# ============================================================================
+
+power_sampling:
+  enabled: true  # Master switch for power sampling
+
+  # Power exponent alpha - higher values sharpen distribution more
+  # Paper recommends alpha=4.0 as optimal for reasoning tasks
+  alpha: 4.0
+
+  # Block size for MCMC refinement
+  # Larger blocks = fewer blocks = faster (but slightly less refinement)
+  # Increased from 192 to 256 for speed optimization
+  block_size: 256
+
+  # Number of MCMC iterations per block
+  # Reduced from 10 to 5 for speed (~2x faster with early stopping)
+  # Early stopping will terminate blocks that aren't improving anyway
+  n_mcmc: 5
+
+  # Annealing: gradually increase alpha from 1 to target
+  # Helps avoid mode collapse early in generation
+  use_annealing: true
+  annealing_ratio: 0.5  # Anneal over first 50% of blocks
+
+  # Temperature for MCMC proposals (not the same as generation temperature)
+  mcmc_temperature: 1.0
+
+  # Minimum tokens before applying power sampling
+  # Short outputs don't benefit from MCMC refinement
+  min_tokens_for_power: 20
+
+  # Comparison mode: generate with both standard and power sampling
+  # to measure improvement (doubles generation cost, for ablation only)
+  compare_with_standard: false
+
+  # Metrics tracking
+  log_acceptance_rate: true
+  log_prob_improvement: true
+
+  # ============================================================================
+  # PERFORMANCE OPTIMIZATIONS (Critical for HPC GPU power requirements)
+  # ============================================================================
+
+  # Enable KV caching during proposal generation (~3-5x speedup)
+  # This is the biggest single speedup - enables incremental decoding
+  use_kv_cache: true
+
+  # Early stopping: stop MCMC for a block if no accepts for N consecutive steps
+  # Prevents wasting compute on blocks that are already well-refined
+  early_stopping_patience: 3
+
+  # Selective power sampling: fraction of GRPO solutions to use MCMC on
+  # 0.5 = only 50% of solutions use power sampling, others use fast standard
+  # This reduces iteration time by ~2x while still getting power sampling benefit
+  power_sampling_fraction: 0.5
+
+  # Energy maintenance interval (used by callback, mostly obsolete with async)
+  energy_maintenance_interval: 10
+
+# ============================================================================
+# PHASE 1: KNOWLEDGE DISTILLATION - SKIPPED FOR THIS EXPERIMENT
+# ============================================================================
+# NOTE: All experiments focus on Phase 2 (RL). Phase 1 is assumed complete.
+# We use the KD checkpoint from the baseline training run.
+
+distillation:
+  # Skip Phase 1 - use existing KD checkpoint
+  enabled: false
+
+  # Checkpoint path (will be loaded for Phase 2)
+  kd_checkpoint_path: "$PROJECT_DIR/frodi_data/distillation_swedish/cpt_checkpoint_epoch_1"
+
+  output_dir: "$PROJECT_DIR/frodi_data/distillation_swedish"
+
+# ============================================================================
+# PHASE 2: SELF-PLAY RL (GRPO) with POWER SAMPLING ROLLOUTS
+# ============================================================================
+# Changes from baseline:
+# - Student generation uses power sampling for rollouts
+# - Additional metrics tracking for MCMC performance
+# - Slightly higher inference time budget (more GPU time per iteration)
+
+rl:
+  output_dir: "$PROJECT_DIR/frodi_data/exp_checkpoints/exp_infer_power"
+  iterations: 300  # Fresh run comparison (matching baseline and CDG)
+  batch_size: 8  # Same as baseline
+  learning_rate: 5.0e-6  # Same as baseline
+  gradient_accumulation_steps: 4  # Same as baseline
+  max_length: 512  # Same as baseline
+
+  # GRPO parameters (same as baseline)
+  grpo_group_size: 4
+  ppo_epochs: 4
+
+  # ADAPTIVE KL CONTROL (same as baseline)
+  adap_kl_ctrl: true
+  init_kl_coef: 0.1
+  target: 0.1
+  horizon: 10000
+  kl_coef_min: 0.05
+  kl_coef_max: 0.5
+  advantage_clip: 3.0
+  advantage_epsilon: 1.0e-6
+  kl_decay: 0.95
+  kl_growth: 1.2
+
+  # Reference model update - INCREASED interval to allow KL to diverge
+  # Previous value of 1 was updating too frequently, causing KL to stay at 0
+  ref_update_interval: 20
+
+  # Reward weights (same as baseline - accuracy only)
+  reward_weights:
+    accuracy: 1.0
+    fluency: 0.0
+    reconstruction: 0.0
+    novelty: 0.0
+    grammar: 0.0
+    grammar_enabled: false
+
+  # Adaptive weights (same as baseline)
+  adaptive_weights: true
+  weight_update_interval: 100
+
+  # KL regularization (same as baseline)
+  kl_penalty_coef: 0.08
+  kl_penalty_warmup_steps: 500
+  max_kl_divergence: 5.0
+  entropy_penalty_weight: 0.01
+  min_response_tokens: 10
+  qa_min_response_tokens: 3
+  qa_short_response_advantage_margin: -0.5
+
+  # Reference model KL (same as baseline)
+  skip_reference_kl: false
+
+  # Pretraining loss (same as baseline)
+  pretraining_weight: 0.3
+  pretraining_samples_per_batch: 2
+
+  # Reward normalization (same as baseline)
+  reward_clip_min: -1.0
+  reward_clip_max: 1.0
+  reward_norm_momentum: 0.1
+  reward_downscale: 0.5
+
+  # Generation parameters
+  # NOTE: Power sampling overrides some of these during MCMC refinement
+  generation:
+    max_new_tokens: 256
+    min_new_tokens: 5
+    temperature: 0.7  # Initial temperature (before power sampling refinement)
+    top_p: 0.9
+    top_k: 50
+    do_sample: true
+    repetition_penalty: 1.1
+
+# ============================================================================
+# CURRICULUM LEARNING (same as baseline)
+# ============================================================================
+
+curriculum:
+  max_buffer_size: 1000
+  initial_difficulty: 0.5
+  target_success_rate: 0.7
+  difficulty_adaptation_rate: 0.02
+
+  # Task distribution (same as baseline - translation + QA only)
+  task_types:
+    translation: 0.6
+    qa: 0.4
+    summary: 0.0
+    reasoning: 0.0
+
+  temperature: 1.0
+  context_examples: 1
+
+# ============================================================================
+# TASK GENERATION (same as baseline)
+# ============================================================================
+
+task_generation:
+  min_text_length: 10
+  max_text_length: 150
+  novelty_threshold: 0.3
+  difficulty_estimation_samples: 2
+  validate_tasks: true
+  validation_timeout: 30
+
+# ============================================================================
+# EVALUATION
+# ============================================================================
+# Additional metrics for power sampling performance analysis
+
+evaluation:
+  eval_interval: 100  # Permanent checkpoints saved every 100 iterations
+  rolling_checkpoint_interval: 50  # Rolling checkpoint at 50, overwritten at 100
+  eval_batch_size: 16
+  num_iterations: 1
+
+  # Checkpoint management
+  submit_eval_jobs: true
+  save_interval: 100
+  max_checkpoints_to_keep: 3
+
+  # Best model selection
+  track_best_model: true
+  best_model_metric: "aggregate_score"
+
+  # EuroEval configuration (same as baseline)
+  euroeval:
+    language: "sv"
+    evaluate_val_split: true
+    trust_remote_code: true
+    cache_dir: "$PROJECT_DIR/euroeval/.euroeval_cache"
+    container: "$PROJECT_DIR/euroeval.sif"
+
+  # Swedish benchmarks (same as baseline)
+  swedish_benchmarks:
+    - swerec
+    - scala-sv
+    - suc3
+    - scandiqa-sv
+    - swedn
+    - mmlu-sv
+    - hellaswag-sv
+
+  # Training metrics (extended for power sampling)
+  training_metrics:
+    - "average_reward"
+    - "success_rate"
+    - "task_diversity"
+    - "kl_divergence"
+    - "perplexity"
+    # Power sampling specific metrics
+    - "power_sampling_acceptance_rate"
+    - "power_sampling_log_prob_improvement"
+    - "power_sampling_mcmc_iterations"
+
+  early_stopping: false
+  patience: 1000
+  min_improvement: 0.01
+
+# ============================================================================
+# OPTIMIZATION
+# ============================================================================
+# NOTE: Power sampling increases inference time ~10x per rollout
+# Adjust GPU settings accordingly
+
+optimization:
+  use_fp16: true
+  mixed_precision: true
+  gradient_clipping: 1.0
+  dataloader_num_workers: 4
+  pin_memory: true
+  adam_eps: 1.0e-5
+
+  gradient_checkpointing: true
+  use_lora: false
+  memory_cleanup_interval: 5
+  policy_chunk_size: 2
+  enable_kv_cache_for_generation: true
+  energy_maintenance_interval: 50
+
+  # Reference model update - INCREASED tau to slow reference tracking
+  # Previous value of 0.95 was making reference model converge to student too fast
+  reference_update_tau: 0.99
+  reference_sync_tau: 0.99
+
+  # Gradient spike detection - INCREASED threshold to allow more optimizer steps
+  # Previous value of 75.0 was causing too many gradient spikes (param_norm ~608)
+  grad_spike_threshold: 150.0
+  grad_spike_up: 3
+  grad_spike_down: 1
+  reference_blend_alpha: 0.3
+
+# ============================================================================
+# LOGGING
+# ============================================================================
+
+logging:
+  log_interval: 5
+  save_samples: true
+  sample_interval: 50  # More frequent sampling to analyze power sampling quality
+  max_samples_to_save: 20  # Save more samples for analysis
+  wandb_project: "frodi-swedish-exp-infer-power"  # Experiment-specific W&B project
+
+# ============================================================================
+# DEBUG
+# ============================================================================
+
+debug:
+  nan_diagnostics: true
+  # Power sampling debug options
+  log_mcmc_details: false  # Set to true for detailed MCMC logging (very verbose)
+  save_mcmc_traces: false  # Set to true to save MCMC acceptance traces
+
+# ============================================================================
+# PROMPTS (same as baseline)
+# ============================================================================
+
+prompts:
+  system_translation: "Du ar en oversattare. Oversatt anvandarens text korrekt. Ge endast oversattningen utan forklaringar, resonemang eller kommentarer."
+  system_qa_sv: "Du ar en precis fraga-svar-assistent. Besvara fragor endast baserat pa den givna kontexten och svara tydligt och koncist pa svenska."
+  system_qa_en: "You are a precise question answering assistant. Answer the question using only the provided context. Respond clearly and concisely in English."
+  system_summary: "Du ar en precis sammanfattare. Sammanfatta texten i tva till tre meningar, hall dig till fakta och lagg inte till ny information."
+  system_summary_source: "Du utokar foljande kontext till ett sammanhangande stycke med fyra till sex meningar. Hall dig helt till fakta och lagg endast till detaljer som ar implicita i kontexten."
+
+# ============================================================================
+# EXPERIMENT METADATA
+# ============================================================================
+
+experiment:
+  name: "EXP-INFER-POWER"
+  description: "Power sampling inference-time optimization for GRPO rollouts"
+  hypothesis: "MCMC refinement with power distribution improves sample quality"
+  baseline: "training_config_swedish.yaml"
+  paper_reference: "arXiv:2510.14901v1"
+  # Optimized runtime: ~2-3x instead of 10x with:
+  # - KV caching in proposals (~3-5x faster)
+  # - Early stopping (saves ~30-50% of MCMC iterations)
+  # - Selective power sampling (only 50% of solutions)
+  # - n_mcmc reduced from 10 to 5
+  # - block_size increased from 192 to 256
+  expected_runtime_multiplier: 2.5  # ~2.5x with optimizations (was 10x)
+  key_metrics:
+    - "euroeval_aggregate_score"
+    - "power_sampling_acceptance_rate"
+    - "average_reward"
